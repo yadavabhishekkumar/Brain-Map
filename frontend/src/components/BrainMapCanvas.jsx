@@ -382,6 +382,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [previewNodeId, setPreviewNodeId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadBanner, setLoadBanner] = useState('loading'); // 'loading' | 'loaded' | null
   const [parentCanvases, setParentCanvases] = useState([]);
   const [zoomLock, setZoomLock] = useState(false);
   const [tabularMode, setTabularMode] = useState(false);
@@ -461,6 +462,9 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
   }, []);
 
   const load = useCallback(async () => {
+    setLoadBanner('loading');
+    setLoading(true);
+
     const applyData = (data) => {
       setNodes(data.nodes.map(toNode));
       setEdges(
@@ -484,25 +488,37 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
       const data = await api.getCanvas(canvasId);
       applyData(data);
       setOffline(false);
-      // Mirror this canvas locally (clearing any pending-sync marker).
+      setLoading(false);
+      setLoadBanner('loaded');
+      // Mirror this canvas locally in the background (clearing any pending-sync
+      // marker). This is best-effort and never blocks the notes from appearing.
       saveCanvasContent(canvasId, { ...data, pendingSync: false });
     } catch (e) {
       const local = await loadCanvasContent(canvasId);
       if (local && local.nodes) {
         applyData(local);
         setOffline(true); // editable offline for canvases you own
+        setLoading(false);
+        setLoadBanner('loaded');
       } else {
         console.error(e);
         alert('Failed to load canvas: ' + e.message);
+        setLoading(false);
+        setLoadBanner(null);
       }
-    } finally {
-      setLoading(false);
     }
   }, [canvasId, setNodes, setEdges, setParentCanvases]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Briefly show the green "loaded" confirmation, then fade it out.
+  useEffect(() => {
+    if (loadBanner !== 'loaded') return;
+    const t = setTimeout(() => setLoadBanner(null), 1800);
+    return () => clearTimeout(t);
+  }, [loadBanner]);
 
   // In edit mode, ignore React Flow's own removals so deletions are handled
   // (and made undoable) by our own staged handlers.
@@ -1080,6 +1096,17 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
     const scale = (nodesLocked ? 1 : nodeScale(zoom)) * compress;
     const hidden = new Set();
 
+    // Precompute each node's child ids once so the per-node child checks below
+    // stay O(N) instead of O(N^2) on large canvases.
+    const childrenByParent = new Map();
+    nodes.forEach((n) => {
+      const pid = n.data && n.data.parent_id;
+      if (pid) {
+        if (!childrenByParent.has(pid)) childrenByParent.set(pid, []);
+        childrenByParent.get(pid).push(n.id);
+      }
+    });
+
     // Pass 1: decide hidden nodes (zoom threshold + focus + manual collapse/reveal).
     nodes.forEach((n) => {
       const rawDepth = (n.data && n.data.depth) || 0;
@@ -1111,12 +1138,9 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
         op = nodesLocked ? 1 : nodeOpacity(d, threshold);
       }
       const focusHidden = focusedSubtreeIds && !focusedSubtreeIds.has(n.id);
-      const hasHiddenChildren = nodes.some(
-        (c) => c.data && c.data.parent_id === n.id && hidden.has(c.id)
-      );
-      const hasVisibleChildren = nodes.some(
-        (c) => c.data && c.data.parent_id === n.id && !hidden.has(c.id)
-      );
+      const childIds = childrenByParent.get(n.id) || [];
+      const hasHiddenChildren = childIds.some((cid) => hidden.has(cid));
+      const hasVisibleChildren = childIds.some((cid) => !hidden.has(cid));
       const basePos = vertical ? (verticalPositions.get(n.id) || n.position) : n.position;
       return {
         ...n,
@@ -1798,6 +1822,26 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
           </div>
         )}
       </div>
+
+      {loadBanner && (
+        <div
+          className={`canvas-load-banner${loadBanner === 'loaded' ? ' loaded' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {loadBanner === 'loaded' ? (
+            <>
+              <span className="canvas-load-check" aria-hidden="true">✓</span>
+              All notes loaded
+            </>
+          ) : (
+            <>
+              <span className="canvas-load-spinner" aria-hidden="true" />
+              Loading notes…
+            </>
+          )}
+        </div>
+      )}
 
       <div className="canvas-body">
         {offline && (

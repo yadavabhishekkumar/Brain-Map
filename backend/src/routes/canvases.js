@@ -134,35 +134,45 @@ router.get('/:id', async (req, res, next) => {
       return res.status(403).json({ error: 'You do not have access to this canvas' });
     }
 
-    const nodes = await pool.query(
-      `SELECT n.id, n.canvas_id, n.parent_id, n.label, n.content, n.x, n.y, n.depth,
-              n.linked_canvas_id, c2.name AS linked_canvas_name,
-              (SELECT count(*)::int FROM attachments a WHERE a.node_id = n.id) AS attachment_count
-       FROM nodes n
-       LEFT JOIN canvases c2 ON c2.id = n.linked_canvas_id
-       WHERE n.canvas_id = $1`,
-      [id]
-    );
-
-    const edges = await pool.query(
-      `SELECT id, canvas_id, source_id, target_id, label FROM edges WHERE canvas_id=$1`,
-      [id]
-    );
-
-    // Canvases that contain a node linking to this canvas (i.e. "parent" canvases
-    // this canvas is embedded in). Used for the "back to parent" navigation.
-    const parentCanvases = await pool.query(
-      `SELECT DISTINCT c.id, c.name
-       FROM canvases c
-       JOIN nodes n ON n.canvas_id = c.id
-       WHERE n.linked_canvas_id = $1
-       ORDER BY c.name`,
-      [id]
-    );
+    // Run the three independent reads in parallel so the total latency is the
+    // slowest query, not the sum of all of them.
+    const [nodes, edges, parentCanvases] = await Promise.all([
+      // A single grouped aggregate replaces a per-node correlated subquery so
+      // attachment counts are resolved in one pass instead of N index probes.
+      pool.query(
+        `SELECT n.id, n.canvas_id, n.parent_id, n.label, n.content, n.x, n.y, n.depth,
+                n.linked_canvas_id, c2.name AS linked_canvas_name,
+                COALESCE(ac.attachment_count, 0) AS attachment_count
+         FROM nodes n
+         LEFT JOIN canvases c2 ON c2.id = n.linked_canvas_id
+         LEFT JOIN (
+           SELECT node_id, count(*)::int AS attachment_count
+           FROM attachments
+           WHERE canvas_id = $1
+           GROUP BY node_id
+         ) ac ON ac.node_id = n.id
+         WHERE n.canvas_id = $1`,
+        [id]
+      ),
+      pool.query(
+        `SELECT id, canvas_id, source_id, target_id, label FROM edges WHERE canvas_id=$1`,
+        [id]
+      ),
+      // Canvases that contain a node linking to this canvas (i.e. "parent"
+      // canvases this canvas is embedded in). Used for "back to parent" nav.
+      pool.query(
+        `SELECT DISTINCT c.id, c.name
+         FROM canvases c
+         JOIN nodes n ON n.canvas_id = c.id
+         WHERE n.linked_canvas_id = $1
+         ORDER BY c.name`,
+        [id]
+      ),
+    ]);
 
     res.json({
       canvas: {
-        ...canvas.rows[0],
+        ...canvasRow,
         is_public: isPublic,
         // The owner (or a super user, for public canvases) may edit.
         can_edit: canManageCanvas(req.user, canvasRow),
