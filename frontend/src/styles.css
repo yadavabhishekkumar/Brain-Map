@@ -3831,6 +3831,29 @@ body.preview-resizing {
   display: none;
 }
 
+.home-tabs-arrow {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--home-border);
+  background: var(--home-surface);
+  color: var(--home-muted);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.home-tabs-arrow:hover {
+  background: var(--home-surface-2);
+  color: #fff;
+  border-color: rgba(168, 85, 247, 0.7);
+}
+
 .home-tab {
   display: inline-flex;
   align-items: center;

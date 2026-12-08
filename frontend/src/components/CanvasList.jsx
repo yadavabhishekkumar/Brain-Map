@@ -325,6 +325,38 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
     return sortCanvases(list);
   }, [canvases, activeTab, user]);
 
+  const tabsScrollRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const scrollTabs = (dir) => {
+    const el = tabsScrollRef.current;
+    if (el) el.scrollBy({ left: dir * 240, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      setCanScrollLeft(el.scrollLeft > 1);
+      setCanScrollRight(el.scrollLeft < max - 1);
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    let ro;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(update);
+      ro.observe(el);
+    }
+    return () => {
+      el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      if (ro) ro.disconnect();
+    };
+  }, [tabs, renamingTab, addingTab, user]);
+
   const formatDate = (iso) => {
     const d = new Date(iso);
     if (isNaN(d)) return '';
@@ -494,7 +526,10 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
         </section>
 
         <nav className="home-tabs">
-          <div className="home-tabs-scroll">
+          {canScrollLeft && (
+            <button className="home-tabs-arrow" onClick={() => scrollTabs(-1)} aria-label="Scroll tabs left" title="Scroll left">‹</button>
+          )}
+          <div className="home-tabs-scroll" ref={tabsScrollRef}>
             {tabs.map((tab) => {
               const active = activeTab === tab.id;
               const renaming = renamingTab && renamingTab.id === tab.id;
@@ -529,6 +564,9 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
               );
             })}
           </div>
+          {canScrollRight && (
+            <button className="home-tabs-arrow" onClick={() => scrollTabs(1)} aria-label="Scroll tabs right" title="Scroll right">›</button>
+          )}
           {user &&
             (addingTab ? (
               <div className="home-tab-add-input">
