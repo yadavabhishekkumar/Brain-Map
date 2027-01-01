@@ -29,6 +29,8 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
   const [applyingAnswer, setApplyingAnswer] = useState(false);
   const [chats, setChats] = useState([]);
   const [showChats, setShowChats] = useState(false);
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentSteps, setAgentSteps] = useState([]);
   const [pendingApply, setPendingApply] = useState(null);
   const [doneAction, setDoneAction] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -323,12 +325,25 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
       return;
     }
     if (!question.trim() || asking) return;
+    if (agentMode && (!node || !node.canvas_id)) {
+      alert('This topic is still loading — try again in a moment.');
+      return;
+    }
     setAsking(true);
     setAnswer('');
     setDoneAction(null);
+    setAgentSteps([]);
     try {
-      const r = await api.askAI(nodeId, question.trim(), getAiModel(), context);
-      setAnswer(r.answer);
+      if (agentMode) {
+        const r = await api.agent(node.canvas_id, question.trim(), getAiModel(), nodeId, context);
+        setAnswer(r.answer);
+        setAgentSteps(r.steps || []);
+        await load();
+        await onChanged();
+      } else {
+        const r = await api.askAI(nodeId, question.trim(), getAiModel(), context);
+        setAnswer(r.answer);
+      }
     } catch (err) {
       alert(err.message);
     } finally {
@@ -407,6 +422,17 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
       await loadChats();
       setShowChats(true);
     }
+  };
+
+  const truncateStepResult = (result) => {
+    let str;
+    try {
+      str = JSON.stringify(result);
+    } catch (e) {
+      str = String(result);
+    }
+    if (!str) return '';
+    return str.length > 240 ? str.slice(0, 240) + '…' : str;
   };
 
   if (!node) {
@@ -594,6 +620,10 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
               🤖 Ask AI about this topic <AiModelBadge />
             </h4>
             <div className="ai-ask">
+          <div className="ai-mode-toggle">
+            <button type="button" className={`ai-mode-btn${!agentMode ? ' ai-mode-btn-active' : ''}`} onClick={() => setAgentMode(false)}>💬 Chat</button>
+            <button type="button" className={`ai-mode-btn${agentMode ? ' ai-mode-btn-active' : ''}`} onClick={() => setAgentMode(true)}>🤖 Agent</button>
+          </div>
           <div className="ai-context">
             <div className="ai-context-label">
               <span>Study context (editable)</span>
@@ -613,15 +643,38 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
               rows={2}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask a question (context = this topic + related topics)"
+              placeholder={agentMode ? 'Describe the task to complete — e.g. "Expand this topic into a full map"' : 'Ask a question (context = this topic + related topics)'}
             />
             <MicButton onText={(t) => setQuestion((v) => (v ? v + ' ' + t : t))} />
           </div>
           <button className="btn btn-primary" onClick={ask} disabled={asking || !question.trim()}>
-            {asking ? 'Thinking…' : 'Ask AI'}
+            {asking ? (agentMode ? 'Working…' : 'Thinking…') : (agentMode ? '▶ Run agent' : 'Ask AI')}
           </button>
           {answer && <div className="ai-answer">{renderMarkdown(answer)}</div>}
-          {answer && (
+          {answer && agentMode && agentSteps.length > 0 && (
+            <div className="ai-agent-steps">
+              <div className="ai-agent-steps-title">Steps taken</div>
+              {agentSteps.map((s, i) => (
+                <div key={i} className={`ai-agent-step ai-agent-step-${s.type}`}>
+                  {s.type === 'final' ? (
+                    <span className="ai-agent-step-final">✓ Finished</span>
+                  ) : s.type === 'retry' ? (
+                    <span className="ai-agent-step-retry">↻ {s.detail}</span>
+                  ) : (
+                    <>
+                      <span className="ai-agent-step-tool">🔧 {s.tool}</span>
+                      {s.result && typeof s.result === 'object' && s.result.error ? (
+                        <span className="ai-agent-step-err">⚠ {s.result.error}</span>
+                      ) : (
+                        <span className="ai-agent-step-result">{truncateStepResult(s.result)}</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {answer && !agentMode && (
             <div className="ai-answer-actions">
               <button className={`btn btn-sm${doneAction === 'notes' ? ' btn-done' : ''}`} onClick={() => applyAnswer('notes')} disabled={applyingAnswer}>
                 💾 Save to this topic's notes
@@ -637,7 +690,7 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
               </button>
             </div>
           )}
-          {pendingApply === 'notes' && (
+          {!agentMode && pendingApply === 'notes' && (
             <div className="apply-mode-choice">
               <span className="muted">How should it be saved?</span>
               <div className="apply-mode-actions">

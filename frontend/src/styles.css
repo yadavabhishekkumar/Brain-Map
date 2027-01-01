@@ -1269,6 +1269,87 @@ mark {
   margin-top: 4px;
 }
 
+.ai-mode-toggle {
+  display: flex;
+  gap: 4px;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.ai-mode-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.ai-mode-btn-active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.ai-agent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ai-agent-steps-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.ai-agent-step {
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 5px 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ai-agent-step-tool {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ai-agent-step-result {
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.ai-agent-step-err {
+  color: var(--danger);
+}
+
+.ai-agent-step-final {
+  font-weight: 600;
+  color: #16a34a;
+}
+
+.ai-agent-step-retry {
+  color: var(--muted);
+}
+
 /* Persistent success highlight for AI-answer action buttons (save/map). */
 .btn.btn-done {
   background: #16a34a !important;
@@ -3002,6 +3083,16 @@ body.preview-resizing {
   white-space: nowrap;
 }
 
+.node-preview-freeze {
+  white-space: nowrap;
+}
+
+.node-preview-freeze-on {
+  background: var(--primary) !important;
+  border-color: var(--primary) !important;
+  color: #fff !important;
+}
+
 .node-preview-title {
   min-width: 0;
   overflow: hidden;
@@ -3958,10 +4049,44 @@ body.preview-resizing {
   background: rgba(168, 85, 247, 0.15);
 }
 
-.home-tabs-count {
-  font-size: 13px;
+.home-show-all {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--home-border);
+  background: var(--home-surface);
   color: var(--home-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.home-show-all svg {
+  flex: 0 0 auto;
+}
+
+.home-show-all:hover {
+  background: var(--home-surface-2);
+  color: #fff;
+  border-color: rgba(168, 85, 247, 0.7);
+}
+
+@media (max-width: 768px) {
+  .home-show-all {
+    width: 34px;
+    padding: 0;
+  }
+
+  .home-show-all-label {
+    display: none;
+  }
 }
 
 .home-content {
@@ -4372,6 +4497,79 @@ body.preview-resizing {
 .home-modal-row:hover {
   background: var(--home-surface-2);
   border-color: rgba(168, 85, 247, 0.45);
+}
+
+.home-modal-row-active,
+.home-modal-row-active:hover {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(236, 72, 153, 0.28));
+  border-color: rgba(168, 85, 247, 0.5);
+}
+
+.home-modal-row-icon {
+  flex: 0 0 auto;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.home-modal-all {
+  max-width: 420px;
+  max-height: min(80vh, 640px);
+  overflow: hidden;
+}
+
+.home-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.home-modal-close {
+  flex: 0 0 auto;
+  background: none;
+  border: none;
+  color: var(--home-muted);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.home-modal-close:hover {
+  color: #fff;
+}
+
+.home-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.home-modal-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-modal-row-meta {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--home-muted);
+}
+
+.home-modal-empty {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 14px;
+  text-align: center;
+  padding: 12px 0;
 }
 
 .home-modal-divider {

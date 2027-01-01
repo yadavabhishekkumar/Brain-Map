@@ -17,6 +17,8 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
   const [copied, setCopied] = useState(false);
   const [chats, setChats] = useState([]);
   const [showChats, setShowChats] = useState(false);
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentSteps, setAgentSteps] = useState([]);
 
   // Aggregate study context from ALL nodes' titles + descriptions.
   const buildContext = () => {
@@ -57,10 +59,19 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
     setError('');
     setResponse('');
     setCopied(false);
+    setAgentSteps([]);
     try {
-      const r = await api.respond(prompt.trim(), context, getAiModel(), canvasId);
-      setResponse(r.answer);
-      loadChats();
+      if (agentMode) {
+        const r = await api.agent(canvasId, prompt.trim(), getAiModel(), selectedNode ? selectedNode.id : null, context);
+        setResponse(r.answer);
+        setAgentSteps(r.steps || []);
+        loadChats();
+        await onBuilt();
+      } else {
+        const r = await api.respond(prompt.trim(), context, getAiModel(), canvasId);
+        setResponse(r.answer);
+        loadChats();
+      }
     } catch (e) {
       setError(e.message);
     } finally {
@@ -118,6 +129,17 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
     }
   };
 
+  const truncateStepResult = (result) => {
+    let str;
+    try {
+      str = JSON.stringify(result);
+    } catch (e) {
+      str = String(result);
+    }
+    if (!str) return '';
+    return str.length > 240 ? str.slice(0, 240) + '…' : str;
+  };
+
   return (
     <div className="ai-panel">
       <div className="ai-panel-header">
@@ -130,6 +152,10 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
         </button>
       </div>
       <div className="ai-panel-body">
+        <div className="ai-mode-toggle">
+          <button type="button" className={`ai-mode-btn${!agentMode ? ' ai-mode-btn-active' : ''}`} onClick={() => setAgentMode(false)}>💬 Chat</button>
+          <button type="button" className={`ai-mode-btn${agentMode ? ' ai-mode-btn-active' : ''}`} onClick={() => setAgentMode(true)}>🤖 Agent</button>
+        </div>
         <div className="ai-context">
           <div className="ai-context-label">
             <span>Study context (all topics — editable)</span>
@@ -147,45 +173,73 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask anything, or describe the map you want…"
+            placeholder={agentMode ? 'Describe the task to complete — e.g. "Build a full mind map on Fundamental Rights"' : 'Ask anything, or describe the map you want…'}
           />
           <MicButton onText={(t) => setPrompt((v) => (v ? v + ' ' + t : t))} />
         </div>
         {error && <div className="ai-error">{error}</div>}
         <button className="btn btn-primary" onClick={respond} disabled={busy || !prompt.trim()}>
-          {busy ? 'Generating…' : 'Generate response'}
+          {busy ? (agentMode ? 'Working…' : 'Generating…') : (agentMode ? '▶ Run agent' : 'Generate response')}
         </button>
 
         {response && (
           <>
             <div className="ai-answer">{renderMarkdown(response)}</div>
-            <div className="ai-answer-actions">
-              <button className="btn btn-sm btn-primary" onClick={buildMap} disabled={mapBusy}>
-                {mapBusy ? 'Building map…' : '🗺️ Generate map from response'}
-              </button>
-            </div>
-            <div className="ai-copy-row">
-              <select
-                className="ai-node-select"
-                value={targetNodeId}
-                onChange={(e) => setTargetNodeId(e.target.value)}
-              >
-                <option value="">Select a node to copy into…</option>
-                {sortedNodes.map((n) => {
-                  const label = (n.data && n.data.label) || n.label || '';
-                  const depth = (n.data && n.data.depth) || 0;
-                  return (
-                    <option key={n.id} value={n.id}>
-                      {'  '.repeat(Math.min(depth, 6))}{label}
-                    </option>
-                  );
-                })}
-              </select>
-              <button className="btn btn-sm" onClick={copyToNode} disabled={copyBusy || !targetNodeId}>
-                {copyBusy ? 'Copying…' : '📋 Copy to node'}
-              </button>
-            </div>
-            {copied && <div className="muted">✓ Copied to node description.</div>}
+            {agentMode ? (
+              agentSteps.length > 0 && (
+                <div className="ai-agent-steps">
+                  <div className="ai-agent-steps-title">Steps taken</div>
+                  {agentSteps.map((s, i) => (
+                    <div key={i} className={`ai-agent-step ai-agent-step-${s.type}`}>
+                      {s.type === 'final' ? (
+                        <span className="ai-agent-step-final">✓ Finished</span>
+                      ) : s.type === 'retry' ? (
+                        <span className="ai-agent-step-retry">↻ {s.detail}</span>
+                      ) : (
+                        <>
+                          <span className="ai-agent-step-tool">🔧 {s.tool}</span>
+                          {s.result && typeof s.result === 'object' && s.result.error ? (
+                            <span className="ai-agent-step-err">⚠ {s.result.error}</span>
+                          ) : (
+                            <span className="ai-agent-step-result">{truncateStepResult(s.result)}</span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : (
+              <>
+                <div className="ai-answer-actions">
+                  <button className="btn btn-sm btn-primary" onClick={buildMap} disabled={mapBusy}>
+                    {mapBusy ? 'Building map…' : '🗺️ Generate map from response'}
+                  </button>
+                </div>
+                <div className="ai-copy-row">
+                  <select
+                    className="ai-node-select"
+                    value={targetNodeId}
+                    onChange={(e) => setTargetNodeId(e.target.value)}
+                  >
+                    <option value="">Select a node to copy into…</option>
+                    {sortedNodes.map((n) => {
+                      const label = (n.data && n.data.label) || n.label || '';
+                      const depth = (n.data && n.data.depth) || 0;
+                      return (
+                        <option key={n.id} value={n.id}>
+                          {'  '.repeat(Math.min(depth, 6))}{label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <button className="btn btn-sm" onClick={copyToNode} disabled={copyBusy || !targetNodeId}>
+                    {copyBusy ? 'Copying…' : '📋 Copy to node'}
+                  </button>
+                </div>
+                {copied && <div className="muted">✓ Copied to node description.</div>}
+              </>
+            )}
           </>
         )}
 

@@ -60,6 +60,23 @@ function toNode(n) {
   };
 }
 
+// Return all descendant node objects of `id` (children, grandchildren, …).
+function descendantsOf(nodes, id) {
+  const result = [];
+  const stack = [];
+  for (const n of nodes) {
+    if (n.data && n.data.parent_id === id) stack.push(n);
+  }
+  while (stack.length) {
+    const cur = stack.pop();
+    result.push(cur);
+    for (const n of nodes) {
+      if (n.data && n.data.parent_id === cur.id) stack.push(n);
+    }
+  }
+  return result;
+}
+
 function estimateNodeWidth(node) {
   const d = node.data || {};
   const isRoot = !!d.isRoot;
@@ -427,11 +444,13 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
   const [vertical, setVertical] = useState(false);
   const [compress, setCompress] = useState(1);
   const [nodesLocked, setNodesLocked] = useState(true);
+  const [freezeChildrenIds, setFreezeChildrenIds] = useState(() => new Set());
   const [canEdit, setCanEdit] = useState(false);
   const [offline, setOffline] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
   const verticalPositions = useMemo(() => (vertical ? layoutVertical(nodes) : null), [vertical, nodes]);
   const alignBaselineRef = useRef(null);
+  const dragSnapshotRef = useRef(null);
   const [revealedParentIds, setRevealedParentIds] = useState(() => new Set());
   const [collapsedParentIds, setCollapsedParentIds] = useState(() => new Set());
 
@@ -457,6 +476,15 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
     setCollapsedParentIds((prev) => {
       const next = new Set(prev);
       next.add(nodeId);
+      return next;
+    });
+  }, []);
+
+  const toggleFreezeChildren = useCallback((nodeId) => {
+    setFreezeChildrenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
       return next;
     });
   }, []);
@@ -524,13 +552,33 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
   // (and made undoable) by our own staged handlers.
   const handleNodesChange = useCallback(
     (changes) => {
-      if (editMode) {
-        setNodes((nds) => applyNodeChanges(changes.filter((c) => c.type !== 'remove'), nds));
-      } else {
-        setNodes((nds) => applyNodeChanges(changes, nds));
-      }
+      const base = editMode ? changes.filter((c) => c.type !== 'remove') : changes;
+      setNodes((nds) => {
+        const byId = new Map(nds.map((n) => [n.id, n]));
+        const extra = [];
+        for (const c of base) {
+          if (c.type === 'position' && c.position && freezeChildrenIds.has(c.id)) {
+            const oldNode = byId.get(c.id);
+            if (oldNode) {
+              const dx = c.position.x - oldNode.position.x;
+              const dy = c.position.y - oldNode.position.y;
+              if (dx !== 0 || dy !== 0) {
+                for (const d of descendantsOf(nds, c.id)) {
+                  extra.push({
+                    id: d.id,
+                    type: 'position',
+                    position: { x: d.position.x + dx, y: d.position.y + dy },
+                  });
+                }
+              }
+            }
+          }
+        }
+        const all = extra.length ? base.concat(extra) : base;
+        return applyNodeChanges(all, nds);
+      });
     },
-    [editMode, setNodes]
+    [editMode, setNodes, freezeChildrenIds]
   );
 
   const handleEdgesChange = useCallback(
@@ -1462,9 +1510,26 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
     [addFocus, fitView]
   );
 
-  const handleNodeDragStart = useCallback(() => {
-    if (editMode) pushUndo();
-  }, [editMode, pushUndo]);
+  const handleNodeDragStart = useCallback(
+    (event, node) => {
+      if (editMode) pushUndo();
+      if (node && freezeChildrenIds.has(node.id)) {
+        dragSnapshotRef.current = {
+          nodeId: node.id,
+          startX: node.position.x,
+          startY: node.position.y,
+          descendants: descendantsOf(nodes, node.id).map((d) => ({
+            id: d.id,
+            x: d.position.x,
+            y: d.position.y,
+          })),
+        };
+      } else {
+        dragSnapshotRef.current = null;
+      }
+    },
+    [editMode, pushUndo, freezeChildrenIds, nodes]
+  );
 
   const handleNodeDragStop = useCallback(
     (event, node) => {
@@ -1481,6 +1546,16 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
       }
       if (editMode) return; // staged move — position already updated locally
       api.updateNode(node.id, { x: node.position.x, y: node.position.y }).catch(console.error);
+
+      const snap = dragSnapshotRef.current;
+      if (snap && snap.nodeId === node.id) {
+        const dx = node.position.x - snap.startX;
+        const dy = node.position.y - snap.startY;
+        for (const d of snap.descendants) {
+          api.updateNode(d.id, { x: d.x + dx, y: d.y + dy }).catch(console.error);
+        }
+      }
+      dragSnapshotRef.current = null;
     },
     [focusMode, editMode, addFocus, load, fitView]
   );
@@ -2000,6 +2075,8 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
               onChanged={load}
               onOpenSidePanel={openSidePanel}
               readOnly={!canEdit}
+              freezeChildren={freezeChildrenIds.has(previewNode.id)}
+              onToggleFreezeChildren={canEdit ? () => toggleFreezeChildren(previewNode.id) : null}
             />
           )}
           </div>

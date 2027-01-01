@@ -88,6 +88,7 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
   const [addingTab, setAddingTab] = useState(false);
   const [newTabName, setNewTabName] = useState('');
   const [renamingTab, setRenamingTab] = useState(null);
+  const [showAllOpen, setShowAllOpen] = useState(false);
 
   const load = async () => {
     try {
@@ -298,12 +299,12 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
   };
 
   const tabs = useMemo(() => {
-    const list = [{ id: SYSTEM_TABS.all, label: 'All', system: true }];
-    if (user) list.push({ id: SYSTEM_TABS.uncategorized, label: 'Uncategorized', system: true });
+    const list = [{ id: SYSTEM_TABS.all, label: 'All', system: true, icon: '📚' }];
+    if (user) list.push({ id: SYSTEM_TABS.uncategorized, label: 'Uncategorized', system: true, icon: '📂' });
     for (const c of categories) {
-      list.push({ id: c.id, label: c.name, system: false, count: c.canvas_count });
+      list.push({ id: c.id, label: c.name, system: false, count: c.canvas_count, icon: '📁' });
     }
-    list.push({ id: SYSTEM_TABS.shared, label: 'Shared', system: true });
+    list.push({ id: SYSTEM_TABS.shared, label: 'Shared', system: true, icon: '🌐' });
     return list;
   }, [categories, user]);
 
@@ -586,7 +587,15 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
             ) : (
               <button className="home-tab-add" onClick={() => { setAddingTab(true); setNewTabName(''); }} title="New tab">＋</button>
             ))}
-          <div className="home-tabs-count">{visibleCanvases.length} {visibleCanvases.length === 1 ? 'canvas' : 'canvases'}</div>
+          <button className="home-show-all" onClick={() => setShowAllOpen(true)} title="Show all canvases">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="1" y="1" width="6" height="6" rx="1.5" fill="currentColor" />
+              <rect x="9" y="1" width="6" height="6" rx="1.5" fill="currentColor" />
+              <rect x="1" y="9" width="6" height="6" rx="1.5" fill="currentColor" />
+              <rect x="9" y="9" width="6" height="6" rx="1.5" fill="currentColor" />
+            </svg>
+            <span className="home-show-all-label">Show all</span>
+          </button>
         </nav>
         <section className="home-content">
           {loading ? (
@@ -736,6 +745,30 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
                 onKeyDown={(e) => e.key === 'Enter' && createAndMove()}
               />
               <button className="home-btn home-btn-primary" onClick={createAndMove}>Create & move</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showAllOpen && (
+        <div className="home-modal-overlay" onClick={() => setShowAllOpen(false)}>
+          <div className="home-modal home-modal-all" onClick={(e) => e.stopPropagation()}>
+            <div className="home-modal-head">
+              <h3>All tabs</h3>
+              <button className="home-modal-close" onClick={() => setShowAllOpen(false)} title="Close">×</button>
+            </div>
+            <div className="home-modal-list">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  className={`home-modal-row${activeTab === tab.id ? ' home-modal-row-active' : ''}`}
+                  onClick={() => { setActiveTab(tab.id); setShowAllOpen(false); }}
+                >
+                  <span className="home-modal-row-icon">{tab.icon}</span>
+                  <span className="home-modal-row-name">{tab.label}</span>
+                  {tab.count !== undefined && <span className="home-modal-row-meta">{tab.count}</span>}
+                </button>
+              ))}
             </div>
           </div>
         </div>

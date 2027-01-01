@@ -9,6 +9,7 @@ const es = require('../es');
 const { recomputeDepths, computePositions, relayoutCanvas } = require('../services/layout');
 const { requireCanvasOwner, nodeCanvasId } = require('../services/access');
 const { uniqueCanvasName } = require('../services/names');
+const { runAgent } = require('../services/agent');
 
 async function requireNodeOwner(req, nodeId) {
   const canvasId = await nodeCanvasId(nodeId);
@@ -761,6 +762,43 @@ router.post('/rearrange', async (req, res, next) => {
     await relayoutCanvas(a.canvas_id);
     await pool.query('UPDATE canvases SET updated_at=now() WHERE id=$1', [a.canvas_id]);
     return res.json({ action: 'rearrange', mode: 'modify', applied: true, created_count: created });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// POST /api/ai/agent  { canvas_id, task, node_id?, model?, context? }
+// Agentic mode: completes a task end-to-end by executing tools against the canvas.
+router.post('/agent', async (req, res, next) => {
+  try {
+    const { canvas_id, task, node_id, model, context } = req.body || {};
+    if (!canvas_id) return res.status(400).json({ error: 'canvas_id is required' });
+    if (!task || !task.trim()) return res.status(400).json({ error: 'task is required' });
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+    const accessErr = await requireCanvasOwner(req.user, canvas_id);
+    if (accessErr) return res.status(accessErr.status).json({ error: accessErr.error });
+
+    const result = await runAgent({
+      canvasId: canvas_id,
+      nodeId: node_id || null,
+      task: task.trim(),
+      model,
+      userId: req.user && req.user.sub,
+      context: context || '',
+    });
+
+    let chatId = null;
+    try {
+      chatId = uuid();
+      await pool.query(
+        `INSERT INTO canvas_chats (id, canvas_id, question, answer, author) VALUES ($1,$2,$3,$4,'Agent')`,
+        [chatId, canvas_id, task.trim(), result.answer]
+      );
+    } catch (e) {
+      // chat history is best-effort
+    }
+
+    res.json({ ...result, chat_id: chatId });
   } catch (e) {
     next(e);
   }

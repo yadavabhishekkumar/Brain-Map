@@ -110,6 +110,12 @@ export const api = {
   respond: (prompt, context, model, canvasId) =>
     request('/ai/respond', { method: 'POST', body: JSON.stringify({ prompt, context: context || '', model, canvas_id: canvasId || null }) }),
 
+  agent: (canvasId, task, model, nodeId, context) =>
+    request('/ai/agent', {
+      method: 'POST',
+      body: JSON.stringify({ canvas_id: canvasId, task, model, node_id: nodeId || null, context: context || '' }),
+    }),
+
   aiBuild: (canvasId, prompt, nodeId, model) =>
     request('/ai/build', {
       method: 'POST',

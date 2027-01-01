@@ -3,7 +3,7 @@ import { api } from '../api';
 import { renderMarkdown } from '../markdown';
 import MicButton from './MicButton';
 
-function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, readOnly }) {
+function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, readOnly, freezeChildren, onToggleFreezeChildren }) {
   const content = (node.data && node.data.content) || '';
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -90,6 +90,17 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
         {!editing && !readOnly && (
           <button className="btn btn-sm node-preview-edit" onClick={startEdit} title="Edit" aria-label="Edit">
             ✏️
+          </button>
+        )}
+        {!editing && !readOnly && onToggleFreezeChildren && (
+          <button
+            className={`btn btn-sm node-preview-freeze${freezeChildren ? ' node-preview-freeze-on' : ''}`}
+            onClick={onToggleFreezeChildren}
+            title={freezeChildren ? 'Unfreeze child nodes — drag moves only this node' : 'Freeze child nodes — drag moves children together'}
+            aria-label={freezeChildren ? 'Unfreeze child nodes' : 'Freeze child nodes'}
+            aria-pressed={freezeChildren}
+          >
+            🧊
           </button>
         )}
         {onOpenSidePanel && (
