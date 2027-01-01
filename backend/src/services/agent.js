@@ -8,6 +8,7 @@ const { parseTree, extractJsonObject, repairTruncatedJson } = require('../jsonPa
 const ai = require('../ai');
 const storage = require('../storage');
 const es = require('../es');
+const { scrapePage } = require('./webScraper');
 
 const MAX_STEPS = 15;
 
@@ -40,7 +41,11 @@ const AGENT_SYSTEM =
   '- build_map: arguments {"text":"...","parent_id":"..."}. Generates a complete, well-structured tree of ' +
   'sub-topics from the description and attaches them under parent_id (omit parent_id to add root-level ' +
   'topics). Use this whenever the task asks to cover a whole topic/subject.\n' +
-  '- search: arguments {"q":"..."}. Finds topics whose title or notes contain the query text.\n\n' +
+  '- search: arguments {"q":"..."}. Finds topics whose title or notes contain the query text.\n' +
+  '- browse_page: arguments {"url":"...","wait_ms":...}. Opens a public web page in a headless browser, ' +
+  'waits for it to render, and returns the visible text plus any JSON/API responses the page requested. ' +
+  'Use this to read or scrape a website, then summarize it or turn it into topics with build_map. ' +
+  'wait_ms is optional (default ~3000).\n\n' +
   'Rules:\n' +
   '- First inspect the current state using list_nodes / get_node / search before editing.\n' +
   '- Prefer build_map for creating large structures in one step.\n' +
@@ -190,6 +195,10 @@ async function search(canvasId, { q }) {
   return rows.map((r) => ({ id: r.id, parent_id: r.parent_id, label: r.label, depth: r.depth }));
 }
 
+async function browsePage(args) {
+  return scrapePage(args.url, { wait_ms: args.wait_ms });
+}
+
 function flattenTree(root, list = [], parentRef = -1, depth = 0) {
   if (list.length >= 120 || depth > 8) return list;
   const idx = list.length;
@@ -276,6 +285,7 @@ const TOOLS = {
   delete_node: (ctx, args) => deleteNode(ctx.canvasId, args),
   build_map: (ctx, args) => buildMap(ctx.canvasId, args.parent_id || null, args.text, ctx.provider, ctx.userId),
   search: (ctx, args) => search(ctx.canvasId, args),
+  browse_page: (ctx, args) => browsePage(args),
 };
 
 function parseAction(content) {
