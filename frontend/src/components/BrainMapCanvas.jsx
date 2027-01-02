@@ -20,7 +20,7 @@ import ShapeDrawer from './ShapeDrawer';
 import {
   TargetIcon, UndoIcon, RedoIcon, AlignIcon, SaveIcon, EditIcon, CloseIcon,
   SearchIcon, RotateIcon, TableIcon, LockIcon, UnlockIcon, LinkIcon,
-  DownloadIcon, SpreadsheetIcon, DrawIcon, SettingsIcon, BotIcon, SunIcon, MoonIcon,
+  DownloadIcon, SpreadsheetIcon, DrawIcon, SettingsIcon, BotIcon, SunIcon, MoonIcon, ShieldIcon,
 } from './icons';
 import { decryptText, encryptText, hasKey, setEncryptedContext } from '../e2ee';
 import PassphraseModal from './PassphraseModal';
@@ -1962,7 +1962,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
                 <ToolIcon glyph={<TargetIcon size={18} />} label="Focus mode" title="Focus Mode" onActivate={() => { setFocusedNodeIds([]); setFocusMode(true); }} />
                 {canEdit && (
                   <ToolIcon
-                    glyph={encrypted ? <LockIcon size={18} /> : <UnlockIcon size={18} />}
+                    glyph={<ShieldIcon size={18} />}
                     label={encrypted ? 'Encrypted' : 'Encrypt canvas'}
                     title={encrypted ? 'This canvas is end-to-end encrypted' : 'Encrypt this canvas end-to-end'}
                     active={encrypted}

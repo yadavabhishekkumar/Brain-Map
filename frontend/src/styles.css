@@ -3225,6 +3225,9 @@ body.preview-resizing {
   padding: 4px;
   z-index: 50;
   min-width: 240px;
+  max-width: calc(100vw - 24px);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3601,6 +3604,33 @@ body.preview-resizing {
   border: 2px solid #fff;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
   pointer-events: none;
+}
+
+/* On small screens, pin the note color menu to the bottom so it never gets cut off. */
+@media (max-width: 768px) {
+  .node-preview-color-menu {
+    position: fixed;
+    top: auto;
+    bottom: 16px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100vw - 32px);
+    max-width: 400px;
+    max-height: 72vh;
+    border-radius: 16px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+  }
+
+  .level-color-picker {
+    gap: 8px;
+  }
+
+  .color-strip {
+    width: 100%;
+    max-width: 34px;
+    height: 140px;
+  }
 }
 
 /* ---------- "Export to your notes" picker ---------- */

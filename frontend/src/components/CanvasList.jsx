@@ -445,7 +445,7 @@ export default function CanvasList({ user, onOpen, onOpenEpaper, onSignIn, onSig
           <div className="home-brand">
             <div className="home-logo">🧠</div>
             <div className="home-brand-text">
-              <div className="home-brand-name">UPSC Brain Map</div>
+              <div className="home-brand-name">Brain Map</div>
               <div className="home-brand-sub">Think · Map · Revise</div>
             </div>
           </div>
