@@ -104,8 +104,11 @@ export const api = {
 
   importCanvas: (canvasId, data) => request(`/canvases/${canvasId}/import`, { method: 'POST', body: JSON.stringify(data) }),
 
-  askAI: (nodeId, question, model, context) =>
-    request('/ai/ask', { method: 'POST', body: JSON.stringify({ node_id: nodeId, question, model, context: context || '' }) }),
+  askAI: (nodeId, question, model, context, history) =>
+    request('/ai/ask', {
+      method: 'POST',
+      body: JSON.stringify({ node_id: nodeId, question, model, context: context || '', history: history || [] }),
+    }),
 
   respond: (prompt, context, model, canvasId) =>
     request('/ai/respond', { method: 'POST', body: JSON.stringify({ prompt, context: context || '', model, canvas_id: canvasId || null }) }),
@@ -118,6 +121,9 @@ export const api = {
 
   colorNote: (text, model) =>
     request('/ai/color', { method: 'POST', body: JSON.stringify({ text, model }) }),
+
+  formatNote: (text, model) =>
+    request('/ai/format', { method: 'POST', body: JSON.stringify({ text, model }) }),
 
   aiBuild: (canvasId, prompt, nodeId, model) =>
     request('/ai/build', {

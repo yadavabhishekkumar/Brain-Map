@@ -4,6 +4,8 @@ import { renderMarkdown } from '../markdown';
 import MicButton from './MicButton';
 import AiModelBadge from './AiModelBadge';
 import { getAiModel } from '../aiModel';
+import NoteExportPicker from './NoteExportPicker';
+import ExportPreviewPicker from './ExportPreviewPicker';
 
 const DEFAULT_REARRANGE_PROMPT =
   'Break all child Nodes into individual Nodes, and then based on Title of each of those individual Nodes and description, Connect them based on their relationship. If they are independent, then should exist parallel to each other. If they are somehow connected then connect them sequentially.';
@@ -24,7 +26,7 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
   const [applying, setApplying] = useState(false);
   const [question, setQuestion] = useState('');
   const [context, setContext] = useState('');
-  const [answer, setAnswer] = useState('');
+  const [messages, setMessages] = useState([]);
   const [asking, setAsking] = useState(false);
   const [applyingAnswer, setApplyingAnswer] = useState(false);
   const [chats, setChats] = useState([]);
@@ -33,6 +35,10 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
   const [agentSteps, setAgentSteps] = useState([]);
   const [pendingApply, setPendingApply] = useState(null);
   const [doneAction, setDoneAction] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportPreviewOpen, setExportPreviewOpen] = useState(false);
+  const [exportText, setExportText] = useState('');
+  const msgIdRef = useRef(0);
   const [exporting, setExporting] = useState(false);
   const [mergeChoiceOpen, setMergeChoiceOpen] = useState(false);
   const [rearrangePrompt, setRearrangePrompt] = useState(DEFAULT_REARRANGE_PROMPT);
@@ -329,21 +335,23 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
       alert('This topic is still loading — try again in a moment.');
       return;
     }
+    const q = question.trim();
     setAsking(true);
-    setAnswer('');
     setDoneAction(null);
     setAgentSteps([]);
     try {
       if (agentMode) {
-        const r = await api.agent(node.canvas_id, question.trim(), getAiModel(), nodeId, context);
-        setAnswer(r.answer);
+        const r = await api.agent(node.canvas_id, q, getAiModel(), nodeId, context);
+        setMessages([{ id: msgIdRef.current++, question: q, answer: r.answer }]);
         setAgentSteps(r.steps || []);
         await load();
         await onChanged();
       } else {
-        const r = await api.askAI(nodeId, question.trim(), getAiModel(), context);
-        setAnswer(r.answer);
+        const history = messages.map((m) => ({ question: m.question, answer: m.answer }));
+        const r = await api.askAI(nodeId, q, getAiModel(), context, history);
+        setMessages((prev) => [...prev, { id: msgIdRef.current++, question: q, answer: r.answer }]);
       }
+      setQuestion('');
     } catch (err) {
       alert(err.message);
     } finally {
@@ -360,10 +368,10 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
   }, [nodeId]);
 
   const doApply = async (action, mode) => {
-    if (editMode || !answer.trim() || applyingAnswer) return;
+    if (editMode || !exportText.trim() || applyingAnswer) return;
     setApplyingAnswer(true);
     try {
-      await api.applyAIAnswer(nodeId, answer.trim(), action, mode, getAiModel());
+      await api.applyAIAnswer(nodeId, exportText.trim(), action, mode, getAiModel());
       setPendingApply(null);
       await load();
       await onChanged();
@@ -385,6 +393,16 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
       return;
     }
     doApply(action, 'append');
+  };
+
+  // Combine the selected Q&A responses into one exportable text block.
+  const handleConfirmExport = (chosen) => {
+    const text = (chosen || [])
+      .map((m) => `**Q:** ${m.question}\n\n${m.answer}`)
+      .join('\n\n---\n\n');
+    setExportText(text);
+    setExportPreviewOpen(false);
+    setExportOpen(true);
   };
 
   const confirmOverride = () => {
@@ -411,7 +429,7 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
 
   const openChat = (chat) => {
     setQuestion(chat.question);
-    setAnswer(chat.answer);
+    setMessages([{ id: msgIdRef.current++, question: chat.question, answer: chat.answer }]);
     setShowChats(false);
   };
 
@@ -643,15 +661,20 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
               rows={2}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder={agentMode ? 'Describe the task to complete — e.g. "Expand this topic into a full map"' : 'Ask a question (context = this topic + related topics)'}
+              placeholder={agentMode ? 'Describe the task to complete — e.g. "Expand this topic into a full map"' : messages.length > 0 ? 'Ask a follow-up question…' : 'Ask a question (context = this topic + related topics)'}
             />
             <MicButton onText={(t) => setQuestion((v) => (v ? v + ' ' + t : t))} />
           </div>
           <button className="btn btn-primary" onClick={ask} disabled={asking || !question.trim()}>
             {asking ? (agentMode ? 'Working…' : 'Thinking…') : (agentMode ? '▶ Run agent' : 'Ask AI')}
           </button>
-          {answer && <div className="ai-answer">{renderMarkdown(answer)}</div>}
-          {answer && agentMode && agentSteps.length > 0 && (
+          {messages.map((m) => (
+            <div key={m.id} className="ai-chat-turn">
+              <div className="ai-chat-q"><strong>Q:</strong> {m.question}</div>
+              <div className="ai-answer">{renderMarkdown(m.answer)}</div>
+            </div>
+          ))}
+          {agentMode && agentSteps.length > 0 && (
             <div className="ai-agent-steps">
               <div className="ai-agent-steps-title">Steps taken</div>
               {agentSteps.map((s, i) => (
@@ -674,21 +697,14 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
               ))}
             </div>
           )}
-          {answer && !agentMode && (
-            <div className="ai-answer-actions">
-              <button className={`btn btn-sm${doneAction === 'notes' ? ' btn-done' : ''}`} onClick={() => applyAnswer('notes')} disabled={applyingAnswer}>
-                💾 Save to this topic's notes
-              </button>
-              <button className={`btn btn-sm${doneAction === 'child' ? ' btn-done' : ''}`} onClick={() => applyAnswer('child')} disabled={applyingAnswer}>
-                ➕ Save to a new child topic
-              </button>
-              <button className={`btn btn-sm btn-primary${doneAction === 'map' ? ' btn-done' : ''}`} onClick={() => applyAnswer('map')} disabled={applyingAnswer}>
-                🗺️ Create a map from this
-              </button>
-              <button className={`btn btn-sm${doneAction === 'canvas' ? ' btn-done' : ''}`} onClick={() => applyAnswer('canvas')} disabled={applyingAnswer}>
-                🔗 Create map in a new canvas &amp; link
-              </button>
-            </div>
+          {messages.length > 0 && !agentMode && (
+            <button
+              className={`btn btn-primary${doneAction ? ' btn-done' : ''}`}
+              onClick={() => setExportPreviewOpen(true)}
+              disabled={applyingAnswer}
+            >
+              {applyingAnswer ? 'Exporting…' : doneAction ? '✓ Exported to notes' : 'Export it to Your Notes'}
+            </button>
           )}
           {!agentMode && pendingApply === 'notes' && (
             <div className="apply-mode-choice">
@@ -771,6 +787,23 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
           </>
         )}
       </div>
+
+      {exportPreviewOpen && (
+        <ExportPreviewPicker
+          messages={messages}
+          onConfirm={handleConfirmExport}
+          onClose={() => setExportPreviewOpen(false)}
+        />
+      )}
+      {exportOpen && (
+        <NoteExportPicker
+          onSelect={(action) => {
+            setExportOpen(false);
+            applyAnswer(action);
+          }}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
     </aside>
   );
 }

@@ -61,6 +61,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
   const content = (node.data && node.data.content) || '';
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [titleDraft, setTitleDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [size, setSize] = useState({ width: null, height: null });
   const boxRef = useRef(null);
@@ -69,6 +70,9 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
   const [colorPlan, setColorPlan] = useState(() => readColorPlan(node.id));
   const [colorOpen, setColorOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [formatting, setFormatting] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [showExit, setShowExit] = useState(false);
 
   useEffect(() => {
     setColorMode(readColorMode(node.id));
@@ -111,6 +115,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
 
   const startEdit = () => {
     setDraft(content);
+    setTitleDraft((node.data && node.data.label) || '');
     setEditing(true);
   };
 
@@ -138,7 +143,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     if (saving) return;
     setSaving(true);
     try {
-      await api.updateNode(node.id, { content: draft });
+      await api.updateNode(node.id, { label: titleDraft, content: draft });
       setEditing(false);
       if (onChanged) onChanged();
     } catch (e) {
@@ -170,8 +175,35 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     }
   };
 
+  const applyAiFormat = async () => {
+    if (!content.trim()) {
+      alert('This topic has no notes to format.');
+      return;
+    }
+    if (formatting) return;
+    setFormatting(true);
+    try {
+      const r = await api.formatNote(content, getAiModel());
+      await api.updateNode(node.id, { content: r.formatted });
+      saveColorMode(node.id, 'ai');
+      saveColorPlan(node.id, r.plan);
+      setColorMode('ai');
+      setColorPlan(r.plan);
+      if (onChanged) await onChanged();
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setFormatting(false);
+    }
+  };
+
   return (
-    <div className="node-preview-wrap" style={{ left, top, width: size.width || undefined }}>
+    <div
+      className={`node-preview-wrap${fullscreen ? ' fullscreen' : ''}`}
+      style={{ left, top, width: size.width || undefined }}
+      onMouseMove={fullscreen ? (e) => setShowExit(e.clientY < 72) : undefined}
+      onMouseLeave={fullscreen ? () => setShowExit(false) : undefined}
+    >
       <div className="node-preview-actions">
         {!editing && !readOnly && (
           <button className="btn btn-sm node-preview-edit" onClick={startEdit} title="Edit" aria-label="Edit">
@@ -245,6 +277,42 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
             )}
           </div>
         )}
+        {!editing && !readOnly && (
+          <button
+            className="btn btn-sm node-preview-format"
+            onClick={applyAiFormat}
+            disabled={formatting}
+            title="AI format — add headings, bold, underline and colors"
+            aria-label="AI format"
+          >
+            {formatting ? '⏳' : '✨'}
+          </button>
+        )}
+        {!editing && (
+          <button
+            className={`btn btn-sm node-preview-fullscreen${fullscreen ? ' active' : ''}`}
+            onClick={() => setFullscreen((v) => !v)}
+            title={fullscreen ? 'Exit full screen' : 'Full screen'}
+            aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+            aria-pressed={fullscreen}
+          >
+            {fullscreen ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 3v3a3 3 0 0 1-3 3H3" />
+                <path d="M21 9h-3a3 3 0 0 1-3-3V3" />
+                <path d="M3 15h3a3 3 0 0 1 3 3v3" />
+                <path d="M15 21v-3a3 3 0 0 1 3-3h3" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+              </svg>
+            )}
+          </button>
+        )}
         <button className="btn btn-ghost node-preview-close" onClick={onClose} title="Close (Esc)">
           ✕
         </button>
@@ -253,6 +321,13 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
         <div className="node-preview-body" style={size.height ? { maxHeight: 'none', flex: 1, minHeight: 0 } : undefined}>
           {editing ? (
             <div className="node-preview-editor">
+              <input
+                className="node-preview-edit-title"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                placeholder="Topic title"
+                aria-label="Topic title"
+              />
               <div className="node-preview-toolbar" role="toolbar" aria-label="Text formatting">
                 <button type="button" className="fmt-btn fmt-bold" title="Bold" aria-label="Bold" onMouseDown={(e) => { e.preventDefault(); applyFormat('**'); }}>B</button>
                 <button type="button" className="fmt-btn fmt-italic" title="Italic" aria-label="Italic" onMouseDown={(e) => { e.preventDefault(); applyFormat('*'); }}>I</button>
@@ -294,6 +369,16 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
           aria-label="Drag to resize vertically"
         />
       </div>
+      {fullscreen && (
+        <button
+          className={`note-fullscreen-exit${showExit ? ' visible' : ''}`}
+          onClick={() => setFullscreen(false)}
+          title="Exit full screen"
+          aria-label="Exit full screen"
+        >
+          ✕
+        </button>
+      )}
     </div>
   );
 }

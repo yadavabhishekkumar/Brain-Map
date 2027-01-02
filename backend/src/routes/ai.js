@@ -45,7 +45,7 @@ async function buildAncestorContext(nodeId) {
 // POST /api/ai/ask  { node_id, question }
 router.post('/ask', async (req, res, next) => {
   try {
-    const { node_id, question, model, context: providedContext } = req.body || {};
+    const { node_id, question, model, context: providedContext, history } = req.body || {};
     if (!node_id) return res.status(400).json({ error: 'node_id is required' });
     if (!question || !question.trim()) return res.status(400).json({ error: 'question is required' });
     const accessErr = await requireNodeOwner(req, node_id);
@@ -58,6 +58,14 @@ router.post('/ask', async (req, res, next) => {
       : await buildAncestorContext(node_id);
     if (!context) return res.status(404).json({ error: 'Node not found' });
 
+    // Include the prior conversation so follow-up questions keep full context.
+    const historyText = Array.isArray(history) && history.length
+      ? history
+          .slice(-20)
+          .map((h) => `Q: ${h.question}\nA: ${h.answer}`)
+          .join('\n\n')
+      : '';
+
     const messages = [
       {
         role: 'system',
@@ -67,7 +75,13 @@ router.post('/ask', async (req, res, next) => {
           'context. If the context does not contain the ' +
           'answer, say so briefly and then answer from general knowledge.',
       },
-      { role: 'user', content: `Study context:\n\n${context}\n\nStudent's question: ${question.trim()}` },
+      {
+        role: 'user',
+        content:
+          `Study context:\n\n${context}\n\n` +
+          (historyText ? `Previous conversation:\n\n${historyText}\n\n` : '') +
+          `Student's question: ${question.trim()}`,
+      },
     ];
 
     const { content } = await ai.chatCompletion(messages, { provider: model, maxTokens: 64000, temperature: 0.2, userId: req.user && req.user.sub });
@@ -864,6 +878,66 @@ router.post('/color', async (req, res, next) => {
 
     const plan = parseColorPlan(content);
     res.json({ plan });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// POST /api/ai/format  { text, model }
+// AI reformats a note (headings, bold, underline) and picks a matching color scheme.
+const FORMAT_SYSTEM =
+  'You are a document formatting expert. Reformat the provided study note into clean, readable markdown. ' +
+  'Identify section titles/topics and turn them into markdown headings (## for sections, ### for subsections). ' +
+  'Bold the most important keywords and terms using **...**, and underline key phrases using __...__. ' +
+  'Keep ALL of the original information and meaning — do not summarize or drop any content. ' +
+  'Preserve any existing LaTeX math ($...$/$$...$$) and fenced code blocks. ' +
+  'Then choose a readability-optimized color scheme (headings, bullets, bold) from this palette: ' +
+  'red #dc2626, blue #2563eb, green #16a34a, orange #d97706, purple #7c3aed, teal #0d9488, pink #db2777. ' +
+  'Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: ' +
+  '{"formatted":"...","headings":"#hex","bullets":"#hex","bold":"#hex"}';
+
+function parseFormatResult(content) {
+  let obj;
+  try {
+    obj = JSON.parse(extractJsonObject(content));
+  } catch (e) {
+    try {
+      obj = JSON.parse(repairTruncatedJson(content));
+    } catch (e2) {
+      throw new Error('The AI returned invalid formatting.');
+    }
+  }
+  const formatted = String(obj.formatted || obj.text || obj.content || '').trim();
+  if (!formatted) throw new Error('The AI returned empty formatted text.');
+  return {
+    formatted,
+    plan: {
+      headings: normalizeHexColor(obj.headings, '#2563eb'),
+      bullets: normalizeHexColor(obj.bullets, '#16a34a'),
+      bold: normalizeHexColor(obj.bold, '#dc2626'),
+    },
+  };
+}
+
+router.post('/format', async (req, res, next) => {
+  try {
+    const { text, model } = req.body || {};
+    if (!text || !text.trim()) return res.status(400).json({ error: 'text is required' });
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+
+    const messages = [
+      { role: 'system', content: FORMAT_SYSTEM },
+      { role: 'user', content: `Note content:\n\n${text.trim().slice(0, 12000)}` },
+    ];
+    const { content } = await ai.chatCompletion(messages, {
+      provider: model,
+      maxTokens: 32000,
+      json: true,
+      userId: req.user && req.user.sub,
+    });
+
+    const result = parseFormatResult(content);
+    res.json(result);
   } catch (e) {
     next(e);
   }
