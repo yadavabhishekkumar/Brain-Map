@@ -116,6 +116,9 @@ export const api = {
       body: JSON.stringify({ canvas_id: canvasId, task, model, node_id: nodeId || null, context: context || '' }),
     }),
 
+  colorNote: (text, model) =>
+    request('/ai/color', { method: 'POST', body: JSON.stringify({ text, model }) }),
+
   aiBuild: (canvasId, prompt, nodeId, model) =>
     request('/ai/build', {
       method: 'POST',

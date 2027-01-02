@@ -1,7 +1,61 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { renderMarkdown } from '../markdown';
+import { getAiModel } from '../aiModel';
 import MicButton from './MicButton';
+
+const NOTE_COLORS = [
+  { value: 'default', label: 'Default', swatch: null, mix: false, ai: false },
+  { value: 'red', label: 'Red', swatch: '#dc2626', mix: false, ai: false },
+  { value: 'blue', label: 'Blue', swatch: '#2563eb', mix: false, ai: false },
+  { value: 'green', label: 'Green', swatch: '#16a34a', mix: false, ai: false },
+  { value: 'mix', label: 'Mix', swatch: null, mix: true, ai: false },
+  { value: 'ai', label: 'AI Coloring', swatch: null, mix: false, ai: true },
+];
+
+function colorKey(nodeId) {
+  return `note_color:${nodeId}`;
+}
+
+function readColorMode(nodeId) {
+  try {
+    const v = localStorage.getItem(colorKey(nodeId));
+    return NOTE_COLORS.some((c) => c.value === v) ? v : 'default';
+  } catch (e) {
+    return 'default';
+  }
+}
+
+function saveColorMode(nodeId, mode) {
+  try {
+    localStorage.setItem(colorKey(nodeId), mode);
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function planKey(nodeId) {
+  return `note_color_plan:${nodeId}`;
+}
+
+function readColorPlan(nodeId) {
+  try {
+    const raw = localStorage.getItem(planKey(nodeId));
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    return p && p.headings && p.bullets && p.bold ? p : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveColorPlan(nodeId, plan) {
+  try {
+    localStorage.setItem(planKey(nodeId), JSON.stringify(plan));
+  } catch (e) {
+    /* ignore */
+  }
+}
 
 function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, readOnly, freezeChildren, onToggleFreezeChildren }) {
   const content = (node.data && node.data.content) || '';
@@ -11,6 +65,16 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
   const [size, setSize] = useState({ width: null, height: null });
   const boxRef = useRef(null);
   const textareaRef = useRef(null);
+  const [colorMode, setColorMode] = useState(() => readColorMode(node.id));
+  const [colorPlan, setColorPlan] = useState(() => readColorPlan(node.id));
+  const [colorOpen, setColorOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+
+  useEffect(() => {
+    setColorMode(readColorMode(node.id));
+    setColorPlan(readColorPlan(node.id));
+    setColorOpen(false);
+  }, [node.id]);
 
   const beginResize = (e, axis = 'both') => {
     e.preventDefault();
@@ -84,6 +148,28 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     }
   };
 
+  const applyAiColor = async () => {
+    if (!content.trim()) {
+      alert('This topic has no notes to color.');
+      setColorOpen(false);
+      return;
+    }
+    if (aiBusy) return;
+    setAiBusy(true);
+    try {
+      const r = await api.colorNote(content, getAiModel());
+      saveColorMode(node.id, 'ai');
+      saveColorPlan(node.id, r.plan);
+      setColorPlan(r.plan);
+      setColorMode('ai');
+      setColorOpen(false);
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   return (
     <div className="node-preview-wrap" style={{ left, top, width: size.width || undefined }}>
       <div className="node-preview-actions">
@@ -107,6 +193,57 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
           <button className="btn btn-sm node-preview-open" onClick={onOpenSidePanel} title="Open side panel" aria-label="Open side panel">
             📑
           </button>
+        )}
+        {!editing && (
+          <div className="node-preview-color">
+            <button
+              className="btn btn-sm node-preview-color-btn"
+              onClick={() => setColorOpen((v) => !v)}
+              title="Note color"
+              aria-label="Note color"
+              aria-expanded={colorOpen}
+              aria-haspopup="menu"
+            >
+              🎨
+            </button>
+            {colorOpen && (
+              <div className="node-preview-color-menu" role="menu">
+                {NOTE_COLORS.map((o) => (
+                  <button
+                    key={o.value}
+                    role="menuitemradio"
+                    aria-checked={colorMode === o.value}
+                    className={`node-preview-color-option${colorMode === o.value ? ' active' : ''}`}
+                    disabled={o.ai && aiBusy}
+                    onClick={() => {
+                      if (o.ai) {
+                        applyAiColor();
+                        return;
+                      }
+                      setColorMode(o.value);
+                      setColorPlan(null);
+                      saveColorMode(node.id, o.value);
+                      setColorOpen(false);
+                    }}
+                  >
+                    <span
+                      className="color-swatch"
+                      style={
+                        o.ai
+                          ? { background: 'conic-gradient(#7c3aed, #2563eb, #0d9488, #db2777, #7c3aed)' }
+                          : o.mix
+                            ? { background: 'conic-gradient(#dc2626, #2563eb, #16a34a, #dc2626)' }
+                            : o.swatch
+                              ? { background: o.swatch }
+                              : { background: 'transparent', border: '1px solid var(--muted)' }
+                      }
+                    />
+                    {aiBusy && o.ai ? 'Analyzing…' : o.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
         <button className="btn btn-ghost node-preview-close" onClick={onClose} title="Close (Esc)">
           ✕
@@ -141,7 +278,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
               </div>
             </div>
           ) : (
-            content ? renderMarkdown(content) : <div className="muted">No notes for this topic.</div>
+            content ? renderMarkdown(content, colorMode, colorPlan) : <div className="muted">No notes for this topic.</div>
           )}
         </div>
         <button

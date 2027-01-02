@@ -3,7 +3,7 @@ const { pool } = require('../db');
 const { uuid, parseExtractedText } = require('../util');
 const { indexNode } = require('../services/indexer');
 const ai = require('../ai');
-const { parseTree } = require('../jsonParse');
+const { parseTree, extractJsonObject, repairTruncatedJson } = require('../jsonParse');
 const storage = require('../storage');
 const es = require('../es');
 const { recomputeDepths, computePositions, relayoutCanvas } = require('../services/layout');
@@ -799,6 +799,71 @@ router.post('/agent', async (req, res, next) => {
     }
 
     res.json({ ...result, chat_id: chatId });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// POST /api/ai/color  { text, model }
+// AI picks a readability-optimized color scheme for note headings/bullets/bold.
+function normalizeHexColor(v, fallback) {
+  const s = String(v || '').trim();
+  if (/^#?[0-9a-fA-F]{6}$/.test(s)) return s.startsWith('#') ? s : `#${s}`;
+  if (/^#?[0-9a-fA-F]{3}$/.test(s)) {
+    const h = s.replace('#', '');
+    return `#${h.split('').map((c) => c + c).join('')}`;
+  }
+  return fallback;
+}
+
+function parseColorPlan(content) {
+  let obj;
+  try {
+    obj = JSON.parse(extractJsonObject(content));
+  } catch (e) {
+    try {
+      obj = JSON.parse(repairTruncatedJson(content));
+    } catch (e2) {
+      throw new Error('The AI returned an invalid color plan.');
+    }
+  }
+  return {
+    headings: normalizeHexColor(obj.headings, '#2563eb'),
+    bullets: normalizeHexColor(obj.bullets, '#16a34a'),
+    bold: normalizeHexColor(obj.bold, '#dc2626'),
+  };
+}
+
+const COLOR_SYSTEM =
+  'You are a readability expert. Given a study note written in markdown (with # headings, - bullet ' +
+  'points, **bold** words, formulas and code), choose the most readable color scheme for its structural ' +
+  'elements: headings, bullet markers, and bold text. Pick colors that are high-contrast and look good ' +
+  'on both light and dark backgrounds. Prefer a calm, consistent scheme where headings use one color, ' +
+  'bullet markers another, and bold text a third color used for emphasis. ' +
+  'Use this palette (or close equivalents): red #dc2626, blue #2563eb, green #16a34a, orange #d97706, ' +
+  'purple #7c3aed, teal #0d9488, pink #db2777. ' +
+  'Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: ' +
+  '{"headings":"#hex","bullets":"#hex","bold":"#hex"}';
+
+router.post('/color', async (req, res, next) => {
+  try {
+    const { text, model } = req.body || {};
+    if (!text || !text.trim()) return res.status(400).json({ error: 'text is required' });
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+
+    const messages = [
+      { role: 'system', content: COLOR_SYSTEM },
+      { role: 'user', content: `Note content:\n\n${text.trim().slice(0, 12000)}` },
+    ];
+    const { content } = await ai.chatCompletion(messages, {
+      provider: model,
+      maxTokens: 1000,
+      json: true,
+      userId: req.user && req.user.sub,
+    });
+
+    const plan = parseColorPlan(content);
+    res.json({ plan });
   } catch (e) {
     next(e);
   }

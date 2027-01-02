@@ -1572,7 +1572,7 @@ body.preview-resizing {
 
 .md-bullet {
   margin-right: 6px;
-  color: var(--muted);
+  color: var(--text);
 }
 
 .md-space {
@@ -1584,6 +1584,84 @@ body.preview-resizing {
   border-top: 3px solid #334155;
   margin: 12px 0;
 }
+
+/* Fenced code blocks + inline code */
+.md-code {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.10);
+  overflow: hidden;
+}
+
+.md-code-lang {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.12);
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.md-code pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+
+.md-code code {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre;
+}
+
+.md-inline-code {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 0.9em;
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 4px;
+  padding: 0.5px 5px;
+  color: var(--text);
+}
+
+.math-error {
+  color: var(--danger);
+  font-family: monospace;
+}
+
+/* Note color modes (headings + bullet markers + bold words) */
+.note-colors-red .md-heading,
+.note-colors-red .md-bullet,
+.note-colors-red strong { color: #dc2626; }
+
+.note-colors-blue .md-heading,
+.note-colors-blue .md-bullet,
+.note-colors-blue strong { color: #2563eb; }
+
+.note-colors-green .md-heading,
+.note-colors-green .md-bullet,
+.note-colors-green strong { color: #16a34a; }
+
+.note-colors-mix .md-h1 { color: #dc2626; }
+.note-colors-mix .md-h2 { color: #2563eb; }
+.note-colors-mix .md-h3 { color: #16a34a; }
+.note-colors-mix .md-h4 { color: #dc2626; }
+.note-colors-mix .md-h5 { color: #2563eb; }
+.note-colors-mix .md-h6 { color: #16a34a; }
+.note-colors-mix .md-li.bullet-0 .md-bullet { color: #dc2626; }
+.note-colors-mix .md-li.bullet-1 .md-bullet { color: #2563eb; }
+.note-colors-mix .md-li.bullet-2 .md-bullet { color: #16a34a; }
+.note-colors-mix strong.bold-0 { color: #dc2626; }
+.note-colors-mix strong.bold-1 { color: #2563eb; }
+.note-colors-mix strong.bold-2 { color: #16a34a; }
+
+.note-colors-ai .md-heading { color: var(--note-heading-color); }
+.note-colors-ai .md-bullet { color: var(--note-bullet-color); }
+.note-colors-ai strong { color: var(--note-bold-color); }
 
 /* ---------- LaTeX math rendering ---------- */
 .math-inline {
@@ -3091,6 +3169,67 @@ body.preview-resizing {
   background: var(--primary) !important;
   border-color: var(--primary) !important;
   color: #fff !important;
+}
+
+.node-preview-color {
+  position: relative;
+}
+
+.node-preview-color-btn {
+  white-space: nowrap;
+}
+
+.node-preview-color-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+  padding: 4px;
+  z-index: 50;
+  min-width: 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.node-preview-color-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+}
+
+.node-preview-color-option:hover {
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.node-preview-color-option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.node-preview-color-option.active {
+  background: rgba(99, 102, 241, 0.16);
+  font-weight: 600;
+}
+
+.color-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 
 .node-preview-title {
