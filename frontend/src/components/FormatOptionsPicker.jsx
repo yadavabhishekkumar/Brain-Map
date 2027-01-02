@@ -6,11 +6,14 @@ const FORMAT_ACTIONS = [
   { id: 'underline', icon: 'U', label: 'Underline phrases', desc: 'Underline key phrases' },
   { id: 'math', icon: '∑', label: 'LaTeX math', desc: 'Convert formulas to $…$ / $$…$$' },
   { id: 'code', icon: '</>', label: 'Code blocks', desc: 'Wrap code in fenced blocks' },
-  { id: 'color', icon: '🎨', label: 'Color scheme', desc: 'Pick heading / bullet / bold colors' },
+  { id: 'color', icon: '🎨', label: 'Color scheme', desc: 'Apply colors picked in Note color' },
+  { id: 'rewrite', icon: '✎', label: 'Rewrite', desc: 'Improve clarity & wording', defaultOff: true },
+  { id: 'summarize', icon: '≡', label: 'Summarize', desc: 'Condense into key points', defaultOff: true },
+  { id: 'details', icon: '＋', label: 'Fill details', desc: 'Expand with more detail', defaultOff: true },
 ];
 
 function FormatOptionsPicker({ onConfirm, onClose }) {
-  const [selected, setSelected] = useState(() => new Set(FORMAT_ACTIONS.map((a) => a.id)));
+  const [selected, setSelected] = useState(() => new Set(FORMAT_ACTIONS.filter((a) => !a.defaultOff).map((a) => a.id)));
 
   const toggle = (id) => {
     setSelected((prev) => {

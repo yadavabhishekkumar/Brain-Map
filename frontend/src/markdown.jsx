@@ -161,13 +161,15 @@ export function renderMarkdown(text, colorMode = 'default', colorPlan = null) {
     }
   }
 
-  const isAi = mode === 'ai' && colorPlan && colorPlan.headings;
+  const isAi = mode === 'ai' && colorPlan && (colorPlan.headings || colorPlan.heading);
   const wrapperClass = isAi ? 'note-colors note-colors-ai' : `note-colors note-colors-${mode}`;
   const wrapperStyle = isAi
     ? {
-        '--note-heading-color': colorPlan.headings,
-        '--note-bullet-color': colorPlan.bullets || colorPlan.headings,
-        '--note-bold-color': colorPlan.bold || colorPlan.headings,
+        '--note-heading-color': colorPlan.heading || colorPlan.headings,
+        '--note-subheading-color': colorPlan.subheading || colorPlan.heading || colorPlan.headings,
+        '--note-text-color': colorPlan.text,
+        '--note-bullet-color': colorPlan.bullets,
+        '--note-bold-color': colorPlan.bold,
       }
     : undefined;
 

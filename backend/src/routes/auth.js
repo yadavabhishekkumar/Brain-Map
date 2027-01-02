@@ -124,4 +124,32 @@ router.put('/me', authRequired, async (req, res, next) => {
   }
 });
 
+// GET /api/auth/encryption -> { salt, verifier } (nulls when not set up)
+router.get('/encryption', authRequired, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('SELECT encryption_salt, encryption_verifier FROM users WHERE id=$1', [req.user.sub]);
+    res.json({
+      salt: rows[0] ? rows[0].encryption_salt : null,
+      verifier: rows[0] ? rows[0].encryption_verifier : null,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// PUT /api/auth/encryption { salt, verifier }
+router.put('/encryption', authRequired, async (req, res, next) => {
+  try {
+    const { salt, verifier } = req.body || {};
+    await pool.query('UPDATE users SET encryption_salt=$1, encryption_verifier=$2 WHERE id=$3', [
+      salt || null,
+      verifier || null,
+      req.user.sub,
+    ]);
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
 module.exports = router;

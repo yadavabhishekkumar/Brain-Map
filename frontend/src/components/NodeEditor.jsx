@@ -6,6 +6,7 @@ import AiModelBadge from './AiModelBadge';
 import { getAiModel } from '../aiModel';
 import NoteExportPicker from './NoteExportPicker';
 import ExportPreviewPicker from './ExportPreviewPicker';
+import { decryptText, encryptText, isEncryptedContext } from '../e2ee';
 
 const DEFAULT_REARRANGE_PROMPT =
   'Break all child Nodes into individual Nodes, and then based on Title of each of those individual Nodes and description, Connect them based on their relationship. If they are independent, then should exist parallel to each other. If they are somehow connected then connect them sequentially.';
@@ -146,9 +147,11 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
     setAttachmentsLoading(true);
     try {
       const n = await api.getNode(nodeId);
-      setNode(n);
-      setLabel(n.label);
-      setContent(n.content || '');
+      const label = await decryptText(n.label);
+      const content = await decryptText(n.content);
+      setNode({ ...n, label, content });
+      setLabel(label);
+      setContent(content || '');
       setParentId(n.parent_id || '');
       setAttachments(n.attachments || []);
     } catch (e) {
@@ -206,12 +209,16 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
     if (saving) return;
     setSaving(true);
     try {
-      const payload = { label, content, parent_id: parentId || null };
       if (editMode) {
-        // Staged edit: apply locally so the title/content/parent change is
-        // picked up when the canvas changes are saved from the toolbar.
+        // Staged edit: keep plaintext locally; saveEdit encrypts on sync.
+        const payload = { label, content, parent_id: parentId || null };
         if (onSaveLocal) onSaveLocal(nodeId, payload);
       } else {
+        const payload = {
+          label: await encryptText(label),
+          content: await encryptText(content),
+          parent_id: parentId || null,
+        };
         await api.updateNode(nodeId, payload);
         await onChanged();
       }
@@ -335,6 +342,10 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
       alert('This topic is still loading — try again in a moment.');
       return;
     }
+    if (agentMode && isEncryptedContext()) {
+      alert('Agent mode is unavailable on an encrypted canvas.');
+      return;
+    }
     const q = question.trim();
     setAsking(true);
     setDoneAction(null);
@@ -368,6 +379,10 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
   }, [nodeId]);
 
   const doApply = async (action, mode) => {
+    if (isEncryptedContext()) {
+      alert('AI cannot write nodes on an encrypted canvas yet.');
+      return;
+    }
     if (editMode || !exportText.trim() || applyingAnswer) return;
     setApplyingAnswer(true);
     try {
@@ -414,6 +429,10 @@ export default function NodeEditor({ nodeId, nodes, onChanged, onClose, onOpenCa
   };
 
   const rearrangeChildren = async () => {
+    if (isEncryptedContext()) {
+      alert('Rearranging is unavailable on an encrypted canvas.');
+      return;
+    }
     if (editMode || !rearrangePrompt.trim() || rearranging) return;
     setRearranging(true);
     try {

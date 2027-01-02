@@ -922,7 +922,20 @@ function buildFormatSystem(actions) {
       'red #dc2626, blue #2563eb, green #16a34a, orange #d97706, purple #7c3aed, teal #0d9488, pink #db2777.'
     );
   }
-  parts.push('Keep ALL of the original information and meaning — do not summarize or drop any content.');
+  if (has('rewrite')) {
+    parts.push('Rewrite the text to improve clarity, grammar and wording while preserving the meaning.');
+  }
+  if (has('summarize')) {
+    parts.push('Summarize the content into concise, high-value key points.');
+  }
+  if (has('details')) {
+    parts.push('Fill in additional relevant detail and explanation to make the content more complete.');
+  }
+  if (!has('rewrite') && !has('summarize') && !has('details')) {
+    parts.push('Only reformat the provided text. Do NOT add, rewrite, summarize, expand, or remove any content — preserve all wording and meaning exactly.');
+  } else {
+    parts.push('Do not introduce unrelated content or change the core meaning.');
+  }
 
   if (has('color')) {
     parts.push('Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: {"formatted":"...","headings":"#hex","bullets":"#hex","bold":"#hex"}');

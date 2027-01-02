@@ -152,6 +152,12 @@ async function initSchema() {
   await pool.query(
     `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS completed BOOLEAN NOT NULL DEFAULT false`
   );
+  // End-to-end encryption support: a per-canvas flag + a user's key salt/verifier.
+  await pool.query(
+    `ALTER TABLE canvases ADD COLUMN IF NOT EXISTS encrypted BOOLEAN NOT NULL DEFAULT false`
+  );
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS encryption_salt TEXT`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS encryption_verifier TEXT`);
 }
 
 const query = (text, params) => pool.query(text, params);

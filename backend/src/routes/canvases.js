@@ -16,7 +16,7 @@ router.get('/', async (req, res, next) => {
     const userId = req.user ? req.user.sub : null;
     const { rows } = await pool.query(
       `SELECT c.id, c.name, c.description, c.owner_id, u.name AS owner_name,
-              c.category_id, c.is_pinned,
+              c.category_id, c.is_pinned, c.encrypted,
               (c.owner_id IS NULL OR c.is_public) AS is_public,
               c.created_at, c.updated_at,
               (SELECT count(*)::int FROM nodes n WHERE n.canvas_id = c.id) AS node_count,
@@ -216,6 +216,16 @@ router.put('/:id', async (req, res, next) => {
       values.push(
         req.body.is_pinned === true || req.body.is_pinned === 'true' || req.body.is_pinned === 1
       );
+    }
+    if (req.body.encrypted !== undefined) {
+      const encrypted = req.body.encrypted === true || req.body.encrypted === 'true' || req.body.encrypted === 1;
+      fields.push(`encrypted=$${i++}`);
+      values.push(encrypted);
+      if (encrypted) {
+        // Encrypted canvases can never be public.
+        fields.push(`is_public=$${i++}`);
+        values.push(false);
+      }
     }
     if (fields.length) {
       fields.push('updated_at=now()');

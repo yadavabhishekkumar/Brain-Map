@@ -4,6 +4,14 @@ import { renderMarkdown } from '../markdown';
 import { getAiModel } from '../aiModel';
 import MicButton from './MicButton';
 import FormatOptionsPicker from './FormatOptionsPicker';
+import NoteExportPicker from './NoteExportPicker';
+import ExportPreviewPicker from './ExportPreviewPicker';
+import { encryptText, isEncryptedContext } from '../e2ee';
+import LevelColorPicker, { hueToHex, hexToHue, DEFAULT_LEVEL_HUES } from './LevelColorPicker';
+import {
+  EditIcon, FreezeIcon, PanelIcon, PaletteIcon, SparklesIcon,
+  MaximizeIcon, MinimizeIcon, CloseIcon, BotIcon, ZoomInIcon, ZoomOutIcon,
+} from './icons';
 
 const NOTE_COLORS = [
   { value: 'default', label: 'Default', swatch: null, mix: false, ai: false },
@@ -44,7 +52,9 @@ function readColorPlan(nodeId) {
     const raw = localStorage.getItem(planKey(nodeId));
     if (!raw) return null;
     const p = JSON.parse(raw);
-    return p && p.headings && p.bullets && p.bold ? p : null;
+    const isOld = p && p.headings && p.bullets && p.bold;
+    const isNew = p && p.heading && p.subheading && p.text;
+    return isOld || isNew ? p : null;
   } catch (e) {
     return null;
   }
@@ -56,6 +66,13 @@ function saveColorPlan(nodeId, plan) {
   } catch (e) {
     /* ignore */
   }
+}
+
+function huesFromPlan(p) {
+  if (p && p.heading && p.subheading && p.text) {
+    return { heading: hexToHue(p.heading), subheading: hexToHue(p.subheading), text: hexToHue(p.text) };
+  }
+  return { ...DEFAULT_LEVEL_HUES };
 }
 
 function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, readOnly, freezeChildren, onToggleFreezeChildren }) {
@@ -70,16 +87,30 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
   const [colorMode, setColorMode] = useState(() => readColorMode(node.id));
   const [colorPlan, setColorPlan] = useState(() => readColorPlan(node.id));
   const [colorOpen, setColorOpen] = useState(false);
+  const [customHues, setCustomHues] = useState(() => huesFromPlan(readColorPlan(node.id)));
   const [aiBusy, setAiBusy] = useState(false);
   const [formatting, setFormatting] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [formatOptionsOpen, setFormatOptionsOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [aiHover, setAiHover] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatAsking, setChatAsking] = useState(false);
+  const [chatExportPreviewOpen, setChatExportPreviewOpen] = useState(false);
+  const [chatExportOpen, setChatExportOpen] = useState(false);
+  const [chatExportText, setChatExportText] = useState('');
+  const [chatApplying, setChatApplying] = useState(false);
+  const [chatDone, setChatDone] = useState(false);
+  const [chatPendingNotes, setChatPendingNotes] = useState(false);
+  const chatMsgIdRef = useRef(0);
 
   useEffect(() => {
     setColorMode(readColorMode(node.id));
     setColorPlan(readColorPlan(node.id));
+    setCustomHues(huesFromPlan(readColorPlan(node.id)));
     setColorOpen(false);
   }, [node.id]);
 
@@ -146,7 +177,10 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     if (saving) return;
     setSaving(true);
     try {
-      await api.updateNode(node.id, { label: titleDraft, content: draft });
+      await api.updateNode(node.id, {
+        label: await encryptText(titleDraft),
+        content: await encryptText(draft),
+      });
       setEditing(false);
       if (onChanged) onChanged();
     } catch (e) {
@@ -178,6 +212,19 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     }
   };
 
+  const applyCustomColors = (hues) => {
+    setCustomHues(hues);
+    const plan = {
+      heading: hueToHex(hues.heading),
+      subheading: hueToHex(hues.subheading),
+      text: hueToHex(hues.text),
+    };
+    setColorMode('ai');
+    setColorPlan(plan);
+    saveColorMode(node.id, 'ai');
+    saveColorPlan(node.id, plan);
+  };
+
   const openFormatOptions = () => {
     if (!content.trim()) {
       alert('This topic has no notes to format.');
@@ -191,14 +238,10 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     if (formatting) return;
     setFormatting(true);
     try {
-      const r = await api.formatNote(content, getAiModel(), actions);
-      await api.updateNode(node.id, { content: r.formatted });
-      if (actions && actions.includes('color')) {
-        saveColorMode(node.id, 'ai');
-        saveColorPlan(node.id, r.plan);
-        setColorMode('ai');
-        setColorPlan(r.plan);
-      }
+      const aiActions = (actions || []).filter((a) => a !== 'color');
+      if (aiActions.length === 0) return;
+      const r = await api.formatNote(content, getAiModel(), aiActions);
+      await api.updateNode(node.id, { content: await encryptText(r.formatted) });
       if (onChanged) await onChanged();
     } catch (e) {
       alert(e.message);
@@ -228,17 +271,89 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     return () => window.removeEventListener('wheel', onWheel);
   }, [fullscreen]);
 
+  const askChat = async () => {
+    if (!chatDraft.trim() || chatAsking) return;
+    const q = chatDraft.trim();
+    setChatAsking(true);
+    setChatDone(false);
+    try {
+      const history = chatMessages.map((m) => ({ question: m.question, answer: m.answer }));
+      const r = await api.askAI(node.id, q, getAiModel(), '', history);
+      setChatMessages((prev) => [...prev, { id: chatMsgIdRef.current++, question: q, answer: r.answer }]);
+      setChatDraft('');
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setChatAsking(false);
+    }
+  };
+
+  const doChatApply = async (action, mode) => {
+    if (isEncryptedContext()) {
+      alert('AI cannot write nodes on an encrypted canvas yet.');
+      return;
+    }
+    if (chatApplying) return;
+    setChatApplying(true);
+    try {
+      await api.applyAIAnswer(node.id, chatExportText.trim(), action, mode, getAiModel());
+      setChatPendingNotes(false);
+      setChatExportOpen(false);
+      setChatDone(action);
+      if (onChanged) await onChanged();
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setChatApplying(false);
+    }
+  };
+
+  const applyChatAnswer = (action) => {
+    setChatDone(false);
+    if (action === 'notes') {
+      setChatPendingNotes(true);
+      return;
+    }
+    doChatApply(action, 'append');
+  };
+
+  const openChatExport = () => {
+    setChatDone(false);
+    setChatExportPreviewOpen(true);
+  };
+
+  const handleChatExportConfirm = (chosen) => {
+    const text = (chosen || []).map((m) => `**Q:** ${m.question}\n\n${m.answer}`).join('\n\n---\n\n');
+    setChatExportText(text);
+    setChatExportPreviewOpen(false);
+    setChatExportOpen(true);
+  };
+
   return (
     <div
       className={`node-preview-wrap${fullscreen ? ' fullscreen' : ''}`}
       style={{ left, top, width: size.width || undefined }}
-      onMouseMove={fullscreen ? (e) => setShowActions(e.clientY < window.innerHeight * 0.1) : undefined}
-      onMouseLeave={fullscreen ? () => setShowActions(false) : undefined}
+      onMouseMove={
+        fullscreen
+          ? (e) => {
+              setShowActions(e.clientY < window.innerHeight * 0.1);
+              setAiHover(e.clientX > window.innerWidth - 180 && e.clientY > window.innerHeight - 180);
+            }
+          : undefined
+      }
+      onMouseLeave={
+        fullscreen
+          ? () => {
+              setShowActions(false);
+              setAiHover(false);
+            }
+          : undefined
+      }
     >
       <div className={`node-preview-actions${fullscreen && showActions ? ' visible' : ''}`}>
         {!editing && !readOnly && (
           <button className="btn btn-sm node-preview-edit" onClick={startEdit} title="Edit" aria-label="Edit">
-            ✏️
+            <EditIcon size={16} />
           </button>
         )}
         {!editing && !readOnly && onToggleFreezeChildren && (
@@ -249,12 +364,12 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
             aria-label={freezeChildren ? 'Unfreeze child nodes' : 'Freeze child nodes'}
             aria-pressed={freezeChildren}
           >
-            🧊
+            <FreezeIcon size={16} />
           </button>
         )}
         {onOpenSidePanel && (
           <button className="btn btn-sm node-preview-open" onClick={onOpenSidePanel} title="Open side panel" aria-label="Open side panel">
-            📑
+            <PanelIcon size={16} />
           </button>
         )}
         {!editing && (
@@ -267,7 +382,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
               aria-expanded={colorOpen}
               aria-haspopup="menu"
             >
-              🎨
+              <PaletteIcon size={16} />
             </button>
             {colorOpen && (
               <div className="node-preview-color-menu" role="menu">
@@ -304,6 +419,8 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
                     {aiBusy && o.ai ? 'Analyzing…' : o.label}
                   </button>
                 ))}
+                <div className="color-menu-custom-label">Custom</div>
+                <LevelColorPicker value={customHues} onChange={applyCustomColors} />
               </div>
             )}
           </div>
@@ -316,7 +433,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
             title="AI format — add headings, bold, underline and colors"
             aria-label="AI format"
           >
-            {formatting ? '⏳' : '✨'}
+            {formatting ? '…' : <SparklesIcon size={16} />}
           </button>
         )}
         {!editing && (
@@ -327,25 +444,11 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
             aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
             aria-pressed={fullscreen}
           >
-            {fullscreen ? (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 3v3a3 3 0 0 1-3 3H3" />
-                <path d="M21 9h-3a3 3 0 0 1-3-3V3" />
-                <path d="M3 15h3a3 3 0 0 1 3 3v3" />
-                <path d="M15 21v-3a3 3 0 0 1 3-3h3" />
-              </svg>
-            ) : (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-                <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
-                <path d="M3 16v3a2 2 0 0 0 2 2h3" />
-                <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-              </svg>
-            )}
+            {fullscreen ? <MinimizeIcon size={16} /> : <MaximizeIcon size={16} />}
           </button>
         )}
         <button className="btn btn-ghost node-preview-close" onClick={onClose} title="Close (Esc)">
-          ✕
+          <CloseIcon size={16} />
         </button>
       </div>
       <div className="node-preview" ref={boxRef} style={{ height: size.height || undefined }}>
@@ -415,11 +518,92 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
 
       {fullscreen && (
         <div className="note-zoom-control">
-          <button onClick={zoomOut} title="Zoom out" aria-label="Zoom out">−</button>
+          <button onClick={zoomOut} title="Zoom out" aria-label="Zoom out"><ZoomOutIcon size={16} /></button>
           <span className="note-zoom-pct">{Math.round(zoom * 100)}%</span>
-          <button onClick={zoomIn} title="Zoom in" aria-label="Zoom in">＋</button>
-          <button onClick={resetZoom} title="Reset zoom" aria-label="Reset zoom">⤢</button>
+          <button onClick={zoomIn} title="Zoom in" aria-label="Zoom in"><ZoomInIcon size={16} /></button>
+          <button onClick={resetZoom} title="Reset zoom" aria-label="Reset zoom"><MaximizeIcon size={16} /></button>
         </div>
+      )}
+
+      {fullscreen && !readOnly && (
+        <button
+          className={`note-ai-fab${aiHover || aiOpen ? ' visible' : ''}`}
+          onClick={() => setAiOpen((v) => !v)}
+          title="Ask AI about this topic"
+          aria-label="Ask AI"
+        >
+          <BotIcon size={24} />
+        </button>
+      )}
+
+      {fullscreen && aiOpen && (
+        <div className="note-chat-bar">
+          <div className="note-chat-head">
+            <strong>Ask AI</strong>
+            <button className="note-chat-close" onClick={() => setAiOpen(false)} aria-label="Close"><CloseIcon size={16} /></button>
+          </div>
+          <div className="note-chat-messages">
+            {chatMessages.length === 0 && <div className="muted">Ask a question about this topic.</div>}
+            {chatMessages.map((m) => (
+              <div key={m.id} className="note-chat-turn">
+                <div className="note-chat-q"><strong>Q:</strong> {m.question}</div>
+                <div className="note-chat-a">{renderMarkdown(m.answer)}</div>
+              </div>
+            ))}
+          </div>
+          <div className="note-chat-input">
+            <textarea
+              rows={2}
+              value={chatDraft}
+              onChange={(e) => setChatDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  askChat();
+                }
+              }}
+              placeholder={chatMessages.length ? 'Ask a follow-up question…' : 'Ask about this topic…'}
+            />
+            <button className="btn btn-primary btn-sm" onClick={askChat} disabled={chatAsking || !chatDraft.trim()}>
+              {chatAsking ? '…' : 'Ask'}
+            </button>
+          </div>
+          <div className="note-chat-foot">
+            {chatPendingNotes ? (
+              <div className="note-chat-notes-choice">
+                <span className="muted">Save how?</span>
+                <button className="btn btn-sm" onClick={() => doChatApply('notes', 'append')} disabled={chatApplying}>Append</button>
+                <button
+                  className="btn btn-sm btn-danger"
+                  onClick={() => { if (window.confirm('Override will replace existing notes. Continue?')) doChatApply('notes', 'override'); }}
+                  disabled={chatApplying}
+                >
+                  Override
+                </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setChatPendingNotes(false)}>Cancel</button>
+              </div>
+            ) : (
+              <button className="btn btn-sm btn-primary" onClick={openChatExport} disabled={chatMessages.length === 0}>
+                {chatApplying ? 'Exporting…' : chatDone ? '✓ Exported' : 'Export it to Your Notes'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {chatExportPreviewOpen && (
+        <ExportPreviewPicker
+          messages={chatMessages}
+          onConfirm={handleChatExportConfirm}
+          onClose={() => setChatExportPreviewOpen(false)}
+        />
+      )}
+
+      {chatExportOpen && (
+        <NoteExportPicker
+          onSelect={(action) => applyChatAnswer(action)}
+          onClose={() => setChatExportOpen(false)}
+        />
       )}
     </div>
   );

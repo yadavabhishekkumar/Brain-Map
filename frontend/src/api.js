@@ -125,6 +125,10 @@ export const api = {
   formatNote: (text, model, actions) =>
     request('/ai/format', { method: 'POST', body: JSON.stringify({ text, model, actions: actions || [] }) }),
 
+  getEncryption: () => request('/auth/encryption'),
+  setEncryption: (salt, verifier) => request('/auth/encryption', { method: 'PUT', body: JSON.stringify({ salt, verifier }) }),
+  setCanvasEncrypted: (id, encrypted) => request(`/canvases/${id}`, { method: 'PUT', body: JSON.stringify({ encrypted }) }),
+
   aiBuild: (canvasId, prompt, nodeId, model) =>
     request('/ai/build', {
       method: 'POST',

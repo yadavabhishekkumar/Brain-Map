@@ -4,6 +4,7 @@ import { renderMarkdown } from '../markdown';
 import MicButton from './MicButton';
 import AiModelBadge from './AiModelBadge';
 import { getAiModel } from '../aiModel';
+import { encryptText, isEncryptedContext } from '../e2ee';
 
 export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, onClose }) {
   const [prompt, setPrompt] = useState('');
@@ -80,6 +81,10 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
   };
 
   const buildMap = async () => {
+    if (isEncryptedContext()) {
+      setError('AI map building is unavailable on an encrypted canvas.');
+      return;
+    }
     if (!response.trim() || mapBusy) return;
     setMapBusy(true);
     setError('');
@@ -98,7 +103,7 @@ export default function AIBuildPanel({ canvasId, selectedNode, nodes, onBuilt, o
     setCopyBusy(true);
     setError('');
     try {
-      await api.updateNode(targetNodeId, { content: response.trim() });
+      await api.updateNode(targetNodeId, { content: await encryptText(response.trim()) });
       setCopied(true);
       await onBuilt();
     } catch (e) {

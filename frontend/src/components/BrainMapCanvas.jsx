@@ -17,6 +17,13 @@ import FocusSearch from './FocusSearch';
 import ZoomControl from './ZoomControl';
 import HorizontalAligner from './HorizontalAligner';
 import ShapeDrawer from './ShapeDrawer';
+import {
+  TargetIcon, UndoIcon, RedoIcon, AlignIcon, SaveIcon, EditIcon, CloseIcon,
+  SearchIcon, RotateIcon, TableIcon, LockIcon, UnlockIcon, LinkIcon,
+  DownloadIcon, SpreadsheetIcon, DrawIcon, SettingsIcon, BotIcon, SunIcon, MoonIcon,
+} from './icons';
+import { decryptText, encryptText, hasKey, setEncryptedContext } from '../e2ee';
+import PassphraseModal from './PassphraseModal';
 
 const nodeTypes = { mindmap: MindMapNode };
 
@@ -446,6 +453,9 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
   const [nodesLocked, setNodesLocked] = useState(true);
   const [freezeChildrenIds, setFreezeChildrenIds] = useState(() => new Set());
   const [canEdit, setCanEdit] = useState(false);
+  const [encrypted, setEncrypted] = useState(false);
+  const [passphraseOpen, setPassphraseOpen] = useState(false);
+  const pendingEncryptRef = useRef(false);
   const [offline, setOffline] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
   const verticalPositions = useMemo(() => (vertical ? layoutVertical(nodes) : null), [vertical, nodes]);
@@ -493,8 +503,21 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
     setLoadBanner('loading');
     setLoading(true);
 
-    const applyData = (data) => {
-      setNodes(data.nodes.map(toNode));
+    const applyData = async (data) => {
+      const isEncrypted = !!(data.canvas && data.canvas.encrypted);
+      setEncrypted(isEncrypted);
+      setEncryptedContext(isEncrypted);
+      let nodes = data.nodes;
+      if (isEncrypted && hasKey()) {
+        nodes = await Promise.all(
+          data.nodes.map(async (n) => ({
+            ...n,
+            label: await decryptText(n.label),
+            content: await decryptText(n.content),
+          }))
+        );
+      }
+      setNodes(nodes.map(toNode));
       setEdges(
         data.edges.map((e) => ({
           id: e.id,
@@ -514,7 +537,10 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
         await api.syncCanvas(canvasId, { nodes: pending.nodes, edges: pending.edges || [] });
       }
       const data = await api.getCanvas(canvasId);
-      applyData(data);
+      await applyData(data);
+      if (data.canvas && data.canvas.encrypted && !hasKey()) {
+        setPassphraseOpen(true);
+      }
       setOffline(false);
       setLoading(false);
       setLoadBanner('loaded');
@@ -524,7 +550,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
     } catch (e) {
       const local = await loadCanvasContent(canvasId);
       if (local && local.nodes) {
-        applyData(local);
+        await applyData(local);
         setOffline(true); // editable offline for canvases you own
         setLoading(false);
         setLoadBanner('loaded');
@@ -930,16 +956,18 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
       if (!idMap.has(id)) idMap.set(id, genId());
       return idMap.get(id);
     };
-    const rawNodes = nodes.map((n) => ({
-      id: mapId(n.id),
-      parent_id: mapId(n.data && n.data.parent_id),
-      label: n.data.label,
-      content: n.data.content || '',
-      x: n.position.x,
-      y: n.position.y,
-      depth: n.data.depth || 0,
-      linked_canvas_id: (n.data && n.data.linked_canvas_id) || null,
-    }));
+    const rawNodes = await Promise.all(
+      nodes.map(async (n) => ({
+        id: mapId(n.id),
+        parent_id: mapId(n.data && n.data.parent_id),
+        label: await encryptText(n.data.label),
+        content: await encryptText(n.data.content || ''),
+        x: n.position.x,
+        y: n.position.y,
+        depth: n.data.depth || 0,
+        linked_canvas_id: (n.data && n.data.linked_canvas_id) || null,
+      }))
+    );
     const rawEdges = edges.map((e) => ({
       id: e.id,
       source_id: mapId(e.source),
@@ -996,8 +1024,8 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
         const parentTemp = n.data && n.data.parent_id;
         const parentReal = parentTemp && idMap.has(parentTemp) ? idMap.get(parentTemp) : parentTemp || null;
         const created = await api.createNode(canvasId, {
-          label: n.data.label,
-          content: n.data.content || '',
+          label: await encryptText(n.data.label),
+          content: await encryptText(n.data.content || ''),
           parent_id: parentReal,
           x: n.position.x,
           y: n.position.y,
@@ -1021,8 +1049,8 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
           payload.x = n.position.x;
           payload.y = n.position.y;
         }
-        if (labelChanged) payload.label = (n.data && n.data.label) || '';
-        if (contentChanged) payload.content = (n.data && n.data.content) || '';
+        if (labelChanged) payload.label = await encryptText((n.data && n.data.label) || '');
+        if (contentChanged) payload.content = await encryptText((n.data && n.data.content) || '');
         if (Object.keys(payload).length) await api.updateNode(n.id, payload);
       }
 
@@ -1053,6 +1081,55 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
     }
     exitEditMode();
   }, [exitEditMode, setNodes, setEdges]);
+
+  const doEncryptCanvas = async () => {
+    try {
+      const encryptedNodes = await Promise.all(
+        nodes.map(async (n) => ({
+          id: n.id,
+          parent_id: (n.data && n.data.parent_id) || null,
+          label: await encryptText((n.data && n.data.label) || ''),
+          content: await encryptText((n.data && n.data.content) || ''),
+          x: n.position.x,
+          y: n.position.y,
+          depth: (n.data && n.data.depth) || 0,
+          linked_canvas_id: (n.data && n.data.linked_canvas_id) || null,
+        }))
+      );
+      await api.syncCanvas(canvasId, {
+        nodes: encryptedNodes,
+        edges: edges.map((e) => ({ id: e.id, source_id: e.source, target_id: e.target, label: e.label || '' })),
+      });
+      await api.setCanvasEncrypted(canvasId, true);
+      await load();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+
+  const toggleEncryptCanvas = async () => {
+    if (encrypted) {
+      alert('This canvas is end-to-end encrypted.');
+      return;
+    }
+    if (!window.confirm('Encrypt this canvas end-to-end? Its notes will only be readable with your passphrase.')) return;
+    if (!hasKey()) {
+      pendingEncryptRef.current = true;
+      setPassphraseOpen(true);
+      return;
+    }
+    await doEncryptCanvas();
+  };
+
+  const handlePassphraseUnlocked = () => {
+    setPassphraseOpen(false);
+    if (pendingEncryptRef.current) {
+      pendingEncryptRef.current = false;
+      doEncryptCanvas();
+    } else {
+      load();
+    }
+  };
 
   const onDeleteNode = useCallback(
     (nodeId) => {
@@ -1843,7 +1920,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
           aria-label={nodesLocked ? 'Nodes Locked' : 'Nodes Unlocked'}
           aria-pressed={nodesLocked}
         >
-          <span aria-hidden="true">{nodesLocked ? '🔒' : '🔓'}</span>
+          {nodesLocked ? <LockIcon size={18} /> : <UnlockIcon size={18} />}
         </button>
         <button
           className={`btn icon-btn dark-mode-toggle${darkMode ? ' icon-btn-active' : ''}`}
@@ -1858,7 +1935,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
           aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-pressed={darkMode}
         >
-          <span aria-hidden="true">{darkMode ? '☀️' : '🌙'}</span>
+          {darkMode ? <SunIcon size={18} /> : <MoonIcon size={18} />}
         </button>
         <button
           className={`btn icon-btn tools-toggle${toolsOpen ? ' tools-toggle-open' : ''}`}
@@ -1867,31 +1944,41 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
           aria-label="Tools"
           aria-expanded={toolsOpen}
         >
-          <span aria-hidden="true">⚙️</span>
+          <SettingsIcon size={18} />
         </button>
         {toolsOpen && (
           <div className="tools-menu">
             {!editMode ? (
               <>
-                <ToolIcon glyph="🔍" label="Find topics" title="Search" active={searchOpen} onActivate={() => setSearchOpen((o) => !o)} />
-                <ToolIcon glyph="🔃" label="Rotate view" title="Rotate the tree 90° (top-down)" active={vertical} onActivate={() => setVertical((v) => !v)} />
-                <ToolIcon glyph="📊" label="Table view" title={tabularMode ? 'Return to canvas view' : 'View as a root-at-top tabular format'} active={tabularMode} onActivate={() => setTabularMode((v) => !v)} />
-                <ToolIcon glyph={zoomLock ? '🔒' : '🔓'} label={zoomLock ? 'Unlock zoom' : 'Lock zoom'} title={zoomLock ? 'Zoom lock ON — scroll to pan the canvas' : 'Zoom lock OFF — scroll to zoom'} active={zoomLock} onActivate={() => setZoomLock((v) => !v)} />
-                {canEdit && <ToolIcon glyph="🔗" label="Link canvas" title="Link another canvas" onActivate={() => setLinkModalOpen(true)} />}
-                {canEdit && <ToolIcon glyph="📥" label="Import canvas" title="Copy another canvas's topics into this canvas as new roots" onActivate={() => { setImportContext({ parentId: null, nodeId: null }); setImportModalOpen(true); }} />}
-                {canEdit && <ToolIcon glyph="🤖" label="Ask AI" title="AI Q&A / build map" active={aiPanelOpen} onActivate={() => setAiPanelOpen((o) => !o)} />}
-                <ToolIcon glyph="⬇️" label="Export Excel" title="Download as Excel workbook" onActivate={exportExcel} />
-                {canEdit && <ToolIcon glyph="✏️" label="Edit mode" title="Edit canvas" onActivate={enterEditMode} />}
-                <ToolIcon glyph="🎯" label="Focus mode" title="Focus Mode" onActivate={() => { setFocusedNodeIds([]); setFocusMode(true); }} />
+                {!encrypted && <ToolIcon glyph={<SearchIcon size={18} />} label="Find topics" title="Search" active={searchOpen} onActivate={() => setSearchOpen((o) => !o)} />}
+                <ToolIcon glyph={<RotateIcon size={18} />} label="Rotate view" title="Rotate the tree 90° (top-down)" active={vertical} onActivate={() => setVertical((v) => !v)} />
+                <ToolIcon glyph={<TableIcon size={18} />} label="Table view" title={tabularMode ? 'Return to canvas view' : 'View as a root-at-top tabular format'} active={tabularMode} onActivate={() => setTabularMode((v) => !v)} />
+                <ToolIcon glyph={zoomLock ? <LockIcon size={18} /> : <UnlockIcon size={18} />} label={zoomLock ? 'Unlock zoom' : 'Lock zoom'} title={zoomLock ? 'Zoom lock ON — scroll to pan the canvas' : 'Zoom lock OFF — scroll to zoom'} active={zoomLock} onActivate={() => setZoomLock((v) => !v)} />
+                {canEdit && <ToolIcon glyph={<LinkIcon size={18} />} label="Link canvas" title="Link another canvas" onActivate={() => setLinkModalOpen(true)} />}
+                {canEdit && <ToolIcon glyph={<DownloadIcon size={18} />} label="Import canvas" title="Copy another canvas's topics into this canvas as new roots" onActivate={() => { setImportContext({ parentId: null, nodeId: null }); setImportModalOpen(true); }} />}
+                {canEdit && <ToolIcon glyph={<BotIcon size={18} />} label="Ask AI" title="AI Q&A / build map" active={aiPanelOpen} onActivate={() => setAiPanelOpen((o) => !o)} />}
+                <ToolIcon glyph={<SpreadsheetIcon size={18} />} label="Export Excel" title="Download as Excel workbook" onActivate={exportExcel} />
+                {canEdit && <ToolIcon glyph={<EditIcon size={18} />} label="Edit mode" title="Edit canvas" onActivate={enterEditMode} />}
+                <ToolIcon glyph={<TargetIcon size={18} />} label="Focus mode" title="Focus Mode" onActivate={() => { setFocusedNodeIds([]); setFocusMode(true); }} />
+                {canEdit && (
+                  <ToolIcon
+                    glyph={encrypted ? <LockIcon size={18} /> : <UnlockIcon size={18} />}
+                    label={encrypted ? 'Encrypted' : 'Encrypt canvas'}
+                    title={encrypted ? 'This canvas is end-to-end encrypted' : 'Encrypt this canvas end-to-end'}
+                    active={encrypted}
+                    immediate
+                    onActivate={toggleEncryptCanvas}
+                  />
+                )}
               </>
             ) : (
               <>
-                <ToolIcon glyph="🎨" label="Draw shapes" title="Draw shapes and turn them into map nodes" active={drawMode} onActivate={() => setDrawMode((v) => !v)} />
-                <ToolIcon glyph="↶" label="Undo" title="Undo (Ctrl+Z)" disabled={!undoStack.length} onActivate={undo} />
-                <ToolIcon glyph="↷" label="Redo" title="Redo (Ctrl+A)" disabled={!redoStack.length} onActivate={redo} />
-                <ToolIcon glyph="↔" label="Align nodes" title="Horizontal Aligner" onActivate={enterAlignMode} />
-                <ToolIcon glyph="💾" label="Save changes" title="Save" immediate onActivate={saveEdit} />
-                <ToolIcon glyph="✖" label="Cancel edit" title="Cancel" immediate onActivate={cancelEdit} />
+                <ToolIcon glyph={<DrawIcon size={18} />} label="Draw shapes" title="Draw shapes and turn them into map nodes" active={drawMode} onActivate={() => setDrawMode((v) => !v)} />
+                <ToolIcon glyph={<UndoIcon size={18} />} label="Undo" title="Undo (Ctrl+Z)" disabled={!undoStack.length} onActivate={undo} />
+                <ToolIcon glyph={<RedoIcon size={18} />} label="Redo" title="Redo (Ctrl+A)" disabled={!redoStack.length} onActivate={redo} />
+                <ToolIcon glyph={<AlignIcon size={18} />} label="Align nodes" title="Horizontal Aligner" onActivate={enterAlignMode} />
+                <ToolIcon glyph={<SaveIcon size={18} />} label="Save changes" title="Save" immediate onActivate={saveEdit} />
+                <ToolIcon glyph={<CloseIcon size={18} />} label="Cancel edit" title="Cancel" immediate onActivate={cancelEdit} />
               </>
             )}
           </div>
@@ -2107,7 +2194,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
 
       {focusMode && !fullscreenMode && (
         <div className="focus-bar">
-          <span className="focus-bar-title" title="Focus Mode">🎯</span>
+          <span className="focus-bar-title" title="Focus Mode"><TargetIcon size={18} /></span>
           <FocusSearch canvasId={canvasId} onSelect={handleFocusSelect} />
           {focusedNodeIds.map((id) => {
             const n = nodes.find((x) => x.id === id);
@@ -2115,7 +2202,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
               <span key={id} className="focus-chip">
                 <span className="focus-chip-label">{n ? n.data.label : 'Node'}</span>
                 <button className="focus-chip-x" title="Remove focus" onClick={() => removeFocus(id)}>
-                  ✕
+                  <CloseIcon size={13} />
                 </button>
               </span>
             );
@@ -2123,25 +2210,25 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
           {editMode ? (
             <>
               <button className="btn btn-sm" onClick={undo} disabled={!undoStack.length} title="Undo (Ctrl+Z)">
-                ↶
+                <UndoIcon size={16} />
               </button>
               <button className="btn btn-sm" onClick={redo} disabled={!redoStack.length} title="Redo (Ctrl+A)">
-                ↷
+                <RedoIcon size={16} />
               </button>
               <button className="btn btn-sm" onClick={enterAlignMode} title="Depth Aligner">
-                ↔
+                <AlignIcon size={16} />
               </button>
               <button className="btn btn-sm btn-primary" onClick={saveEdit} title="Save changes">
-                💾
+                <SaveIcon size={16} />
               </button>
               <button className="btn btn-sm" onClick={cancelEdit} title="Cancel">
-                ✖
+                <CloseIcon size={16} />
               </button>
             </>
           ) : (
             canEdit && (
               <button className="btn btn-sm btn-edit" onClick={enterEditMode} title="Edit">
-                ✏️
+                <EditIcon size={16} />
               </button>
             )
           )}
@@ -2154,7 +2241,7 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
             title="Exit Focus"
             aria-label="Exit Focus"
           >
-            ✕
+            <CloseIcon size={16} />
           </button>
         </div>
       )}
@@ -2163,6 +2250,16 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
         <button className="btn fullscreen-exit" onClick={() => setFullscreenMode(false)} title="Exit Full Screen" aria-label="Exit Full Screen">
           ✕
         </button>
+      )}
+
+      {passphraseOpen && (
+        <PassphraseModal
+          onUnlocked={handlePassphraseUnlocked}
+          onClose={() => {
+            setPassphraseOpen(false);
+            pendingEncryptRef.current = false;
+          }}
+        />
       )}
     </div>
   );

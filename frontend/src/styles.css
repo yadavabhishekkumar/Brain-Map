@@ -1677,9 +1677,14 @@ body.preview-resizing {
 .note-colors-mix strong.bold-1 { color: #2563eb; }
 .note-colors-mix strong.bold-2 { color: #16a34a; }
 
-.note-colors-ai .md-heading { color: var(--note-heading-color); }
-.note-colors-ai .md-bullet { color: var(--note-bullet-color); }
-.note-colors-ai strong { color: var(--note-bold-color); }
+.note-colors-ai .md-heading { color: var(--note-heading-color, var(--text)); }
+.note-colors-ai .md-h3,
+.note-colors-ai .md-h4,
+.note-colors-ai .md-h5,
+.note-colors-ai .md-h6 { color: var(--note-subheading-color, var(--note-heading-color, var(--text))); }
+.note-colors-ai .md-p { color: var(--note-text-color, var(--text)); }
+.note-colors-ai .md-bullet { color: var(--note-bullet-color, var(--note-heading-color, var(--text))); }
+.note-colors-ai strong { color: var(--note-bold-color, var(--note-heading-color, var(--text))); }
 
 /* ---------- LaTeX math rendering ---------- */
 .math-inline {
@@ -3219,7 +3224,7 @@ body.preview-resizing {
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
   padding: 4px;
   z-index: 50;
-  min-width: 132px;
+  min-width: 240px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3357,6 +3362,245 @@ body.preview-resizing {
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Fullscreen note AI chat */
+.note-ai-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 76px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 22px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  z-index: 102;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.note-ai-fab.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.note-ai-fab:hover {
+  background: var(--primary);
+  color: #fff;
+}
+
+.note-chat-bar {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 32px));
+  max-height: 78vh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  z-index: 110;
+  overflow: hidden;
+  animation: export-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.note-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.note-chat-close {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.note-chat-close:hover {
+  color: var(--text);
+}
+
+.note-chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note-chat-q {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.note-chat-q strong {
+  color: var(--primary);
+}
+
+.note-chat-a {
+  font-size: 13px;
+  line-height: 1.55;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.note-chat-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.note-chat-input textarea {
+  flex: 1;
+  resize: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text);
+}
+
+.note-chat-input textarea:focus {
+  border-color: var(--primary);
+}
+
+.note-chat-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+
+.note-chat-notes-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.passphrase-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text);
+}
+
+.passphrase-input:focus {
+  border-color: var(--primary);
+}
+
+/* 3-level color picker (AI formatting) */
+.level-color-picker {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4px 2px;
+}
+
+.color-menu-custom-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  padding: 10px 6px 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.level-color-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.level-color-circle {
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  flex: 0 0 auto;
+}
+
+.level-color-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+}
+
+.color-strip {
+  position: relative;
+  width: 30px;
+  height: 170px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: none;
+  border: 1px solid var(--border);
+  background: linear-gradient(
+    to bottom,
+    hsl(0, 70%, 50%),
+    hsl(60, 70%, 50%),
+    hsl(120, 70%, 50%),
+    hsl(180, 70%, 50%),
+    hsl(240, 70%, 50%),
+    hsl(300, 70%, 50%),
+    hsl(360, 70%, 50%)
+  );
+}
+
+.color-strip-thumb {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 10px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
 }
 
 /* ---------- "Export to your notes" picker ---------- */
