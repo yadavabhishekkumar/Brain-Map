@@ -72,7 +72,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
   const [aiBusy, setAiBusy] = useState(false);
   const [formatting, setFormatting] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [showExit, setShowExit] = useState(false);
+  const [showActions, setShowActions] = useState(false);
 
   useEffect(() => {
     setColorMode(readColorMode(node.id));
@@ -201,10 +201,10 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     <div
       className={`node-preview-wrap${fullscreen ? ' fullscreen' : ''}`}
       style={{ left, top, width: size.width || undefined }}
-      onMouseMove={fullscreen ? (e) => setShowExit(e.clientY < 72) : undefined}
-      onMouseLeave={fullscreen ? () => setShowExit(false) : undefined}
+      onMouseMove={fullscreen ? (e) => setShowActions(e.clientY < window.innerHeight * 0.1) : undefined}
+      onMouseLeave={fullscreen ? () => setShowActions(false) : undefined}
     >
-      <div className="node-preview-actions">
+      <div className={`node-preview-actions${fullscreen && showActions ? ' visible' : ''}`}>
         {!editing && !readOnly && (
           <button className="btn btn-sm node-preview-edit" onClick={startEdit} title="Edit" aria-label="Edit">
             ✏️
@@ -369,16 +369,6 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
           aria-label="Drag to resize vertically"
         />
       </div>
-      {fullscreen && (
-        <button
-          className={`note-fullscreen-exit${showExit ? ' visible' : ''}`}
-          onClick={() => setFullscreen(false)}
-          title="Exit full screen"
-          aria-label="Exit full screen"
-        >
-          ✕
-        </button>
-      )}
     </div>
   );
 }

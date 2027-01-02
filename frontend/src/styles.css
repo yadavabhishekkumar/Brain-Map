@@ -3266,6 +3266,14 @@ body.preview-resizing {
   top: 16px;
   right: 16px;
   z-index: 101;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.node-preview-wrap.fullscreen .node-preview-actions.visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .node-preview-wrap.fullscreen .node-preview {
@@ -3294,39 +3302,6 @@ body.preview-resizing {
   background: var(--primary) !important;
   border-color: var(--primary) !important;
   color: #fff !important;
-}
-
-.note-fullscreen-exit {
-  position: fixed;
-  top: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 18px;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-  z-index: 102;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.note-fullscreen-exit.visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.note-fullscreen-exit:hover {
-  background: rgba(15, 23, 42, 0.7);
-  border-color: transparent;
-  color: #fff;
 }
 
 /* ---------- "Export to your notes" picker ---------- */

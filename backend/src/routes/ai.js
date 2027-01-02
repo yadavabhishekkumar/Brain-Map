@@ -886,11 +886,18 @@ router.post('/color', async (req, res, next) => {
 // POST /api/ai/format  { text, model }
 // AI reformats a note (headings, bold, underline) and picks a matching color scheme.
 const FORMAT_SYSTEM =
-  'You are a document formatting expert. Reformat the provided study note into clean, readable markdown. ' +
-  'Identify section titles/topics and turn them into markdown headings (## for sections, ### for subsections). ' +
-  'Bold the most important keywords and terms using **...**, and underline key phrases using __...__. ' +
+  'You are a document formatting expert. Reformat the provided study note into clean, readable, ' +
+  'research-paper-style markdown. ' +
+  '(1) Identify section titles/topics and turn them into markdown headings (## for sections, ### for subsections). ' +
+  '(2) Bold the most important keywords and terms using **...**, and underline key phrases using __...__. ' +
+  '(3) Convert every mathematical formula, equation, symbol or sign into LaTeX: use $...$ for short inline ' +
+  'math and $$...$$ on its own line for display/block equations. Use LaTeX commands such as \\frac{a}{b} for ' +
+  'fractions, \\sqrt{x} for square roots, \\sum for summations, \\int for integrals, ' +
+  '\\begin{bmatrix}...\\end{bmatrix} for matrices, \\alpha/\\beta/\\gamma/\\pi for Greek letters, and ' +
+  'x^{2}/x_{i} for superscripts/subscripts. ' +
+  '(4) Convert every programming code snippet into a fenced code block using triple backticks with a language ' +
+  'tag on the opening fence (e.g. ```python, ```javascript, ```cpp). ' +
   'Keep ALL of the original information and meaning — do not summarize or drop any content. ' +
-  'Preserve any existing LaTeX math ($...$/$$...$$) and fenced code blocks. ' +
   'Then choose a readability-optimized color scheme (headings, bullets, bold) from this palette: ' +
   'red #dc2626, blue #2563eb, green #16a34a, orange #d97706, purple #7c3aed, teal #0d9488, pink #db2777. ' +
   'Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: ' +
