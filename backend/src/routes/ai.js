@@ -885,23 +885,53 @@ router.post('/color', async (req, res, next) => {
 
 // POST /api/ai/format  { text, model }
 // AI reformats a note (headings, bold, underline) and picks a matching color scheme.
-const FORMAT_SYSTEM =
-  'You are a document formatting expert. Reformat the provided study note into clean, readable, ' +
-  'research-paper-style markdown. ' +
-  '(1) Identify section titles/topics and turn them into markdown headings (## for sections, ### for subsections). ' +
-  '(2) Bold the most important keywords and terms using **...**, and underline key phrases using __...__. ' +
-  '(3) Convert every mathematical formula, equation, symbol or sign into LaTeX: use $...$ for short inline ' +
-  'math and $$...$$ on its own line for display/block equations. Use LaTeX commands such as \\frac{a}{b} for ' +
-  'fractions, \\sqrt{x} for square roots, \\sum for summations, \\int for integrals, ' +
-  '\\begin{bmatrix}...\\end{bmatrix} for matrices, \\alpha/\\beta/\\gamma/\\pi for Greek letters, and ' +
-  'x^{2}/x_{i} for superscripts/subscripts. ' +
-  '(4) Convert every programming code snippet into a fenced code block using triple backticks with a language ' +
-  'tag on the opening fence (e.g. ```python, ```javascript, ```cpp). ' +
-  'Keep ALL of the original information and meaning — do not summarize or drop any content. ' +
-  'Then choose a readability-optimized color scheme (headings, bullets, bold) from this palette: ' +
-  'red #dc2626, blue #2563eb, green #16a34a, orange #d97706, purple #7c3aed, teal #0d9488, pink #db2777. ' +
-  'Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: ' +
-  '{"formatted":"...","headings":"#hex","bullets":"#hex","bold":"#hex"}';
+const FORMAT_ACTION_IDS = ['headings', 'bold', 'underline', 'math', 'code', 'color'];
+
+function buildFormatSystem(actions) {
+  const list = Array.isArray(actions) && actions.length ? actions : FORMAT_ACTION_IDS;
+  const has = (id) => list.includes(id);
+
+  const parts = [
+    'You are a document formatting expert. Reformat the provided study note into clean, readable, ' +
+    'research-paper-style markdown.',
+  ];
+  if (has('headings')) {
+    parts.push('Identify section titles/topics and turn them into markdown headings (## for sections, ### for subsections).');
+  }
+  if (has('bold')) {
+    parts.push('Bold the most important keywords and terms using **...**.');
+  }
+  if (has('underline')) {
+    parts.push('Underline key phrases using __...__.');
+  }
+  if (has('math')) {
+    parts.push(
+      'Convert every mathematical formula, equation, symbol or sign into LaTeX: use $...$ for short inline math ' +
+      'and $$...$$ on its own line for display/block equations. Use LaTeX commands such as \\frac{a}{b} for ' +
+      'fractions, \\sqrt{x} for square roots, \\sum for summations, \\int for integrals, ' +
+      '\\begin{bmatrix}...\\end{bmatrix} for matrices, \\alpha/\\beta/\\gamma/\\pi for Greek letters, and ' +
+      'x^{2}/x_{i} for superscripts/subscripts.'
+    );
+  }
+  if (has('code')) {
+    parts.push('Convert every programming code snippet into a fenced code block using triple backticks with a language tag on the opening fence (e.g. ```python, ```javascript, ```cpp).');
+  }
+  if (has('color')) {
+    parts.push(
+      'Choose a readability-optimized color scheme (headings, bullets, bold) from this palette: ' +
+      'red #dc2626, blue #2563eb, green #16a34a, orange #d97706, purple #7c3aed, teal #0d9488, pink #db2777.'
+    );
+  }
+  parts.push('Keep ALL of the original information and meaning — do not summarize or drop any content.');
+
+  if (has('color')) {
+    parts.push('Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: {"formatted":"...","headings":"#hex","bullets":"#hex","bold":"#hex"}');
+  } else {
+    parts.push('Respond with ONLY valid JSON (no markdown fences, no extra text) in exactly this shape: {"formatted":"..."}');
+  }
+
+  return parts.join(' ');
+}
 
 function parseFormatResult(content) {
   let obj;
@@ -928,12 +958,12 @@ function parseFormatResult(content) {
 
 router.post('/format', async (req, res, next) => {
   try {
-    const { text, model } = req.body || {};
+    const { text, model, actions } = req.body || {};
     if (!text || !text.trim()) return res.status(400).json({ error: 'text is required' });
     if (!req.user) return res.status(401).json({ error: 'Authentication required' });
 
     const messages = [
-      { role: 'system', content: FORMAT_SYSTEM },
+      { role: 'system', content: buildFormatSystem(actions) },
       { role: 'user', content: `Note content:\n\n${text.trim().slice(0, 12000)}` },
     ];
     const { content } = await ai.chatCompletion(messages, {

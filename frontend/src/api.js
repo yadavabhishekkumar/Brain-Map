@@ -122,8 +122,8 @@ export const api = {
   colorNote: (text, model) =>
     request('/ai/color', { method: 'POST', body: JSON.stringify({ text, model }) }),
 
-  formatNote: (text, model) =>
-    request('/ai/format', { method: 'POST', body: JSON.stringify({ text, model }) }),
+  formatNote: (text, model, actions) =>
+    request('/ai/format', { method: 'POST', body: JSON.stringify({ text, model, actions: actions || [] }) }),
 
   aiBuild: (canvasId, prompt, nodeId, model) =>
     request('/ai/build', {

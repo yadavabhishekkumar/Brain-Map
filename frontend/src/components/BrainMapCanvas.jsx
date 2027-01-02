@@ -2107,11 +2107,8 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
 
       {focusMode && !fullscreenMode && (
         <div className="focus-bar">
-          <span className="focus-bar-title">🎯 Focus</span>
+          <span className="focus-bar-title" title="Focus Mode">🎯</span>
           <FocusSearch canvasId={canvasId} onSelect={handleFocusSelect} />
-          {focusedNodeIds.length === 0 && (
-            <span className="focus-bar-hint">or drag a node here</span>
-          )}
           {focusedNodeIds.map((id) => {
             const n = nodes.find((x) => x.id === id);
             return (
@@ -2134,17 +2131,17 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
               <button className="btn btn-sm" onClick={enterAlignMode} title="Depth Aligner">
                 ↔
               </button>
-              <button className="btn btn-sm btn-primary" onClick={saveEdit}>
-                💾 Save
+              <button className="btn btn-sm btn-primary" onClick={saveEdit} title="Save changes">
+                💾
               </button>
-              <button className="btn btn-sm" onClick={cancelEdit}>
-                ✖ Cancel
+              <button className="btn btn-sm" onClick={cancelEdit} title="Cancel">
+                ✖
               </button>
             </>
           ) : (
             canEdit && (
-              <button className="btn btn-sm btn-edit" onClick={enterEditMode}>
-                ✏️ Edit
+              <button className="btn btn-sm btn-edit" onClick={enterEditMode} title="Edit">
+                ✏️
               </button>
             )
           )}
@@ -2154,8 +2151,10 @@ function CanvasInner({ canvasId, canvasName, onBack, onOpenCanvas }) {
               setFocusMode(false);
               setFocusedNodeIds([]);
             }}
+            title="Exit Focus"
+            aria-label="Exit Focus"
           >
-            ✖ Exit Focus
+            ✕
           </button>
         </div>
       )}

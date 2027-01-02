@@ -3,6 +3,7 @@ import { api } from '../api';
 import { renderMarkdown } from '../markdown';
 import { getAiModel } from '../aiModel';
 import MicButton from './MicButton';
+import FormatOptionsPicker from './FormatOptionsPicker';
 
 const NOTE_COLORS = [
   { value: 'default', label: 'Default', swatch: null, mix: false, ai: false },
@@ -73,6 +74,8 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
   const [formatting, setFormatting] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [formatOptionsOpen, setFormatOptionsOpen] = useState(false);
+  const [zoom, setZoom] = useState(1);
 
   useEffect(() => {
     setColorMode(readColorMode(node.id));
@@ -175,20 +178,27 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
     }
   };
 
-  const applyAiFormat = async () => {
+  const openFormatOptions = () => {
     if (!content.trim()) {
       alert('This topic has no notes to format.');
       return;
     }
+    setFormatOptionsOpen(true);
+  };
+
+  const applyAiFormat = async (actions) => {
+    if (!content.trim()) return;
     if (formatting) return;
     setFormatting(true);
     try {
-      const r = await api.formatNote(content, getAiModel());
+      const r = await api.formatNote(content, getAiModel(), actions);
       await api.updateNode(node.id, { content: r.formatted });
-      saveColorMode(node.id, 'ai');
-      saveColorPlan(node.id, r.plan);
-      setColorMode('ai');
-      setColorPlan(r.plan);
+      if (actions && actions.includes('color')) {
+        saveColorMode(node.id, 'ai');
+        saveColorPlan(node.id, r.plan);
+        setColorMode('ai');
+        setColorPlan(r.plan);
+      }
       if (onChanged) await onChanged();
     } catch (e) {
       alert(e.message);
@@ -196,6 +206,27 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
       setFormatting(false);
     }
   };
+
+  const toggleFullscreen = () => {
+    if (fullscreen) setZoom(1);
+    setFullscreen((v) => !v);
+  };
+
+  const zoomIn = () => setZoom((z) => Math.min(3, Math.round(z * 1.2 * 100) / 100));
+  const zoomOut = () => setZoom((z) => Math.max(0.5, Math.round((z / 1.2) * 100) / 100));
+  const resetZoom = () => setZoom(1);
+
+  // Ctrl/Cmd + scroll zooms the note, just like the canvas.
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((z) => Math.min(3, Math.max(0.5, z * (e.deltaY < 0 ? 1.1 : 0.9))));
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [fullscreen]);
 
   return (
     <div
@@ -280,7 +311,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
         {!editing && !readOnly && (
           <button
             className="btn btn-sm node-preview-format"
-            onClick={applyAiFormat}
+            onClick={openFormatOptions}
             disabled={formatting}
             title="AI format — add headings, bold, underline and colors"
             aria-label="AI format"
@@ -291,7 +322,7 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
         {!editing && (
           <button
             className={`btn btn-sm node-preview-fullscreen${fullscreen ? ' active' : ''}`}
-            onClick={() => setFullscreen((v) => !v)}
+            onClick={toggleFullscreen}
             title={fullscreen ? 'Exit full screen' : 'Full screen'}
             aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
             aria-pressed={fullscreen}
@@ -353,7 +384,9 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
               </div>
             </div>
           ) : (
-            content ? renderMarkdown(content, colorMode, colorPlan) : <div className="muted">No notes for this topic.</div>
+            <div className="note-zoom-content" style={fullscreen ? { zoom } : undefined}>
+              {content ? renderMarkdown(content, colorMode, colorPlan) : <div className="muted">No notes for this topic.</div>}
+            </div>
           )}
         </div>
         <button
@@ -369,6 +402,25 @@ function NodePreview({ node, left, top, onClose, onChanged, onOpenSidePanel, rea
           aria-label="Drag to resize vertically"
         />
       </div>
+
+      {formatOptionsOpen && (
+        <FormatOptionsPicker
+          onConfirm={(actions) => {
+            setFormatOptionsOpen(false);
+            applyAiFormat(actions);
+          }}
+          onClose={() => setFormatOptionsOpen(false)}
+        />
+      )}
+
+      {fullscreen && (
+        <div className="note-zoom-control">
+          <button onClick={zoomOut} title="Zoom out" aria-label="Zoom out">−</button>
+          <span className="note-zoom-pct">{Math.round(zoom * 100)}%</span>
+          <button onClick={zoomIn} title="Zoom in" aria-label="Zoom in">＋</button>
+          <button onClick={resetZoom} title="Reset zoom" aria-label="Reset zoom">⤢</button>
+        </div>
+      )}
     </div>
   );
 }
